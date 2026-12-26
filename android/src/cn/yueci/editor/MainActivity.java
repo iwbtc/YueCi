@@ -61,6 +61,8 @@ public final class MainActivity extends Activity {
         }
         SharedPreferences sp=getPreferences(0);
         mute=sp.getBoolean("mute",false);noTail=sp.getBoolean("tail",false);minimum=sp.getFloat("min",.65f);pad=sp.getFloat("pad",.23f);width=sp.getInt("w",1280);
+        remix=sp.getBoolean("remix",false);loop=sp.getBoolean("loop",true);jump=sp.getInt("jump",85);save=sp.getInt("save",85);bgm=sp.getInt("bgm",26);
+        String song=sp.getString("song",null);music=song==null?null:Uri.parse(song);
         LinearLayout bar=box(true);add(root,bar,-1,46,0,0);
         add(bar,label("越刺",26,INK,true),0,-1,1,0);
         options=button("设置",false,v->settings());add(bar,options,-2,39,0,0);
@@ -88,7 +90,11 @@ public final class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int val,boolean user){if(user&&current>=0&&ready)player.seekTo((long)(1000*clips.get(current).start)+val,android.media.MediaPlayer.SEEK_CLOSEST);}
         });
-        LinearLayout title=box(true);add(edit,title,-1,48,0,6);
+        tools=box(true);add(edit,tools,-1,44,0,4);
+        add(tools,button("调切点",false,v->trim()),0,40,1,0);
+        add(tools,soundButton=button("声音 · "+soundMode(),false,v->sounds()),0,40,1.55f,6);
+        add(tools,previewButton=button("预览成片",true,v->render(true)),0,40,1.2f,6);
+        title=box(true);add(edit,title,-1,48,0,6);
         summary=label("",16,INK,true);add(title,summary,0,-1,1,0);
         add(title,button("连播",false,v->{int i=next(0);if(i>=0){chain=true;select(i,true);}}),-2,36,0,5);
         add(title,button("追加",false,v->pick(true)),-2,36,0,6);
@@ -97,9 +103,9 @@ public final class MainActivity extends Activity {
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);add(root,progress,-1,10,0,8);
         status=label("本机处理  ·  不上传录屏  ·  不改动原文件",13,DIM,false);status.setGravity(Gravity.CENTER);
         add(root,status,-1,-2,0,10);
-        LinearLayout controls=box(true);add(root,controls,-1,-2,0,10);
+        controls=box(true);add(root,controls,-1,-2,0,10);
         open=button("查看成片",false,v->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(result,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception ex){status.setText("请在相册中打开成片");}});
-        action=button("导出 MP4",true,v->{if(job!=null){job.cancelled=true;status.setText("正在取消…");}else export();});
+        action=button("导出 MP4",true,v->{if(job!=null){job.cancelled=true;status.setText("正在取消…");}else render(false);});
         add(controls,open,-2,50,0,0);add(controls,action,0,50,1,6);action.setVisibility(View.GONE);open.setVisibility(View.GONE);
         setContentView(root);
     }
@@ -126,14 +132,14 @@ public final class MainActivity extends Activity {
             if(view==null){
                 l=box(true);l.setPadding(dp(8),dp(9),dp(12),dp(9));
                 CheckBox tick=new CheckBox(MainActivity.this);tick.setFocusable(false);
-                add(l,tick,43,42,0,0);add(l,label("",14,INK,true),0,-2,1,4);
+                add(l,tick,43,42,0,0);add(l,label("",13,INK,true),0,-2,1,4);
                 add(l,label("",12,GREEN,false),-2,-2,0,4);
             }else l=(LinearLayout)view;
             Clip c=clips.get(i);l.setBackground(card(i==current?0xffdaf1e8:WHITE,13));
             CheckBox tick=(CheckBox)l.getChildAt(0);tick.setOnCheckedChangeListener(null);tick.setChecked(c.keep);
-            tick.setContentDescription("保留片段 "+(i+1));tick.setOnCheckedChangeListener((v,on)->{c.keep=on;update();});
-            ((TextView)l.getChildAt(1)).setText(stamp(c.start)+"  –  "+stamp(c.end));
-            ((TextView)l.getChildAt(2)).setText((sources.size()>1?(c.source+1)+" · ":"")+c.why);
+            tick.setContentDescription("保留片段 "+(i+1));tick.setOnCheckedChangeListener((v,on)->{c.keep=on;invalidateFilm();update();});
+            ((TextView)l.getChildAt(1)).setText(exact(c.start)+" – "+exact(c.end));
+            ((TextView)l.getChildAt(2)).setText((sources.size()>1?(c.source+1)+" · ":"")+(c.start==c.originalStart&&c.end==c.originalEnd?c.why:"已微调"));
             return l;
         }
     }
@@ -162,6 +168,7 @@ public final class MainActivity extends Activity {
     void toggle(){
         if(current<0||!ready)return;if(playing){pause();return;}
         Clip c=clips.get(current);int pos=video.getCurrentPosition();
+        if(trimmer!=null){playing=true;position();return;}
         if(pos<c.start*1000-80||pos>=c.end*1000-80){playing=true;position();return;}
         start();
     }
@@ -172,12 +179,13 @@ public final class MainActivity extends Activity {
     }
     boolean append;
     void pick(boolean add){
-        if(job!=null)return;pause();append=add;
+        if(job!=null||trimmer!=null)return;pause();append=add;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE);
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,12);
     }
     @Override protected void onActivityResult(int code,int resultCode,Intent data){
         super.onActivityResult(code,resultCode,data);
+        if(code==31&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&songPick!=null&&"content".equals(data.getData().getScheme())){pendingMusic=data.getData();songPick.setText(musicName(pendingMusic));return;}
         if(code!=12||resultCode!=RESULT_OK||data==null)return;
         LinkedHashSet<Uri> list=new LinkedHashSet<>();
         if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)list.add(data.getClipData().getItemAt(i).getUri());
@@ -191,7 +199,15 @@ public final class MainActivity extends Activity {
             all.add(new VideoEngine.Source(uri,name));
         }
         if(append&&all.size()==sources.size()){status.setText("所选录屏已在列表中");return;}
-        if(all.size()>0)analyze(all);
+        if(all.size()>0){
+            boolean changed=false;
+            for(Clip c:clips)if(c.start!=c.originalStart||c.end!=c.originalEnd||c.keep!=c.originalKeep){changed=true;break;}
+            if(changed)new AlertDialog.Builder(this).setTitle(append?"保留当前调整？":"替换当前录屏？")
+              .setMessage(append?"追加录屏时可保留现有切点和勾选，也可以重新识别全部录屏。":"导入新的录屏会清空当前切点和勾选。")
+              .setNegativeButton("取消",null).setPositiveButton(append?"保留并追加":"继续导入",(d,w)->analyze(all,append))
+              .setNeutralButton(append?"全部重算":null,(d,w)->analyze(all,false)).show();
+            else analyze(all,false);
+        }
     }
     interface Job{Runnable run(VideoEngine engine)throws Exception;}
     void runJob(String text,Job task){
@@ -210,63 +226,286 @@ public final class MainActivity extends Activity {
             }
             Runnable done=resultUI;
             main.post(()->{
-                if(isDestroyed())return;
+                if(isDestroyed()){if(engine.pendingPreview!=null)engine.pendingPreview.delete();return;}
                 job=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);choose.setEnabled(true);options.setEnabled(true);more.setEnabled(true);
                 more.setVisibility(View.VISIBLE);jobTitle.setText("把成功的跳跃留下");
                 jobHint.setText("选择一段或多段横屏录屏\n保留左上角的死亡计数和 X、Y 坐标");
                 progress.setVisibility(View.GONE);done.run();boolean any=!clips.isEmpty();
                 empty.setVisibility(any?View.GONE:View.VISIBLE);edit.setVisibility(any?View.VISIBLE:View.GONE);
                 action.setVisibility(any?View.VISIBLE:View.GONE);open.setVisibility(result==null?View.GONE:View.VISIBLE);
-                action.setText("导出 MP4");update();if(any&&loaded<0)select(Math.max(0,next(0)),false);
+                action.setText("导出 MP4");update();if(any&&loaded<0)select(current>=0?current:Math.max(0,next(0)),false);
             });
         });
     }
-    void analyze(ArrayList<VideoEngine.Source> all){
+    int deathCount;
+    void analyze(ArrayList<VideoEngine.Source> all,boolean preserve){
         runJob("正在读取录屏",engine->{
-            ArrayList<Clip> out=new ArrayList<>();int deaths=0;
-            for(int i=0;i<all.size();i++){
-                Detector d=engine.analyze(all.get(i),i,all.size());
+            ArrayList<Clip> out=new ArrayList<>();int deaths=preserve?deathCount:0;
+            if(preserve)out.addAll(clips);
+            int from=preserve?sources.size():0;
+            for(int i=from;i<all.size();i++){
+                Detector d=engine.analyze(all.get(i),i-from,all.size()-from);
                 d.plan(i,i==all.size()-1,minimum,pad,out);deaths+=d.deaths;
             }
             if(out.isEmpty())throw new java.io.IOException("未识别到通过片段，可尝试调低最短时长");
-            if(noTail)for(Clip c:out)if(c.why.equals("末轮待确认"))c.keep=false;
+            if(noTail)for(Clip c:out)if(c.source>=from&&c.why.equals("末轮待确认"))c.keep=c.originalKeep=false;
+            int totalDeaths=deaths;
             String msg=all.size()+" 份录屏  ·  "+deaths+" 次死亡  ·  点片段预览";
-            return ()->{video.stopPlayback();loaded=current=-1;ready=false;sources.clear();sources.addAll(all);clips.clear();clips.addAll(out);adapter.notifyDataSetChanged();result=null;status.setText(msg);};
+            return ()->{deathCount=totalDeaths;video.stopPlayback();loaded=current=-1;ready=false;sources.clear();sources.addAll(all);clips.clear();clips.addAll(out);adapter.notifyDataSetChanged();invalidateFilm();status.setText(msg);};
         });
     }
-    void export(){
+    java.io.File preview;
+    String counts="";
+    boolean remix;
+    Button soundButton,previewButton;
+    Uri music;
+    int jump=85,save=85,bgm=26;
+    boolean loop=true;
+    VideoView movie;
+    android.media.AudioTrack demo;
+    void invalidateFilm(){
+        if(preview!=null)preview.delete();
+        preview=null;counts="";result=null;open.setVisibility(View.GONE);
+    }
+    void render(boolean watch){
+        if(job!=null||trimmer!=null)return;
+        pause();
         ArrayList<Clip> selected=new ArrayList<>();for(Clip c:clips)if(c.keep)selected.add(c);
-        if(selected.size()==0)return;
-        if(!mute&&!VideoEngine.canCopyAudio(sources,selected)){
-            status.setText("音轨格式不兼容，请在设置中选择静音导出");return;
+        if(selected.isEmpty()){status.setText("请先勾选要保留的片段");return;}
+        if(!mute&&!remix&&!VideoEngine.canCopyAudio(sources,selected)){
+            status.setText("原声音轨规格不同，请选择静音或重配音");return;
         }
-        runJob("准备导出",engine->{Uri uri=engine.export(sources,selected,mute,width);return ()->{result=uri;status.setText("已保存到相册  ·  Movies / 越刺");};});
+        if(watch&&preview!=null&&preview.exists()){playFilm();return;}
+        Mixer.Options cfg=remix?new Mixer.Options(music,jump,save,bgm,loop):null;
+        java.io.File cached=preview;
+        runJob(watch?"准备成片预览":"准备导出",engine->{
+            boolean reuse=cached!=null&&cached.exists();
+            java.io.File file=reuse?cached:engine.render(sources,selected,mute,width,cfg);
+            if(watch){
+                if(engine.cancelled){file.delete();engine.check();}
+                engine.pendingPreview=file;
+                return ()->{preview=file;counts=engine.mixCounts;status.setText(counts.isEmpty()?"成片预览已就绪":counts);main.post(this::playFilm);};
+            }
+            try{
+                Uri uri=engine.publish(file);
+                return ()->{result=uri;status.setText("已保存到相册  ·  Movies / 越刺");};
+            }finally{if(!reuse)file.delete();}
+        });
+    }
+    void playFilm(){
+        if(isDestroyed()||isFinishing()||preview==null||job!=null||movie!=null)return;
+        pause();
+        VideoView v=new VideoView(this);movie=v;
+        MediaController ctl=new MediaController(this);
+        LinearLayout p=box(false);p.setPadding(dp(15),dp(14),dp(15),dp(10));
+        add(p,label(remix?"重配音预览":"成片预览",20,INK,true),-1,44,0,0);
+        FrameLayout holder=new FrameLayout(this);holder.setBackgroundColor(0xff0d2822);
+        holder.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        add(p,holder,-1,220,0,6);
+        add(p,label(counts.isEmpty()?"点击画面可暂停或拖动进度":counts+"  ·  点画面调进度",13,DIM,false),-1,-2,0,12);
+        AlertDialog d=new AlertDialog.Builder(this).setView(p).setNegativeButton("返回剪辑",null)
+          .setPositiveButton("保存成片",(q,w)->main.post(()->render(false))).create();
+        d.setOnDismissListener(q->{ctl.hide();v.stopPlayback();movie=null;});
+        d.show();
+        ctl.setAnchorView(v);v.setMediaController(ctl);v.setVideoPath(preview.getAbsolutePath());
+        v.setOnErrorListener((mp,x,y)->{d.dismiss();status.setText("预览失败，请尝试省电导出");invalidateFilm();return true;});
+        v.setOnPreparedListener(mp->{if(movie==v){v.start();ctl.show(1500);}});
+    }
+    String soundMode(){return remix?"重配音":mute?"静音":"原声";}
+    String musicName(Uri uri){
+        if(uri==null)return "选择背景音乐";
+        try(Cursor r=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(r!=null&&r.moveToFirst())return r.getString(0);
+        }catch(Exception ignored){}
+        return "已选配乐 · 点此更换";
+    }
+    void stopDemo(){
+        if(demo!=null){demo.release();demo=null;}
+    }
+    void demo(boolean isSave,int volume){
+        stopDemo();
+        if(volume==0){Toast.makeText(this,"这项音量为零",Toast.LENGTH_SHORT).show();return;}
+        float[] wave=Effects.sound(isSave?4:0);
+        short[] pcm=new short[wave.length];
+        for(int i=0;i<pcm.length;i++)pcm[i]=(short)(wave[i]*32767*volume*.01);
+        try{
+            demo=new android.media.AudioTrack.Builder()
+              .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+              .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(2).setSampleRate(48000)
+                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+              .setBufferSizeInBytes(pcm.length*2).setTransferMode(android.media.AudioTrack.MODE_STATIC).build();
+            demo.write(pcm,0,pcm.length);demo.play();
+        }catch(Exception ex){stopDemo();Toast.makeText(this,"暂时无法试听",Toast.LENGTH_SHORT).show();}
+    }
+    Uri pendingMusic;
+    Button songPick;
+    SeekBar gain(LinearLayout parent,String name,int value,int test){
+        LinearLayout line=box(true);add(parent,line,-1,39,0,4);
+        TextView text=label(name+"   "+value+"%",14,INK,true);add(line,text,0,-1,1,0);
+        SeekBar s=new SeekBar(this);s.setMax(100);s.setProgress(value);
+        if(test>=0)add(line,button("试听",false,v->demo(test==1,s.getProgress())),-2,36,0,0);
+        add(parent,s,-1,32,0,0);
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){text.setText(name+"   "+n+"%");}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){}
+        });
+        return s;
+    }
+    void sounds(){
+        pause();pendingMusic=music;
+        LinearLayout panel=box(false);panel.setPadding(dp(20),dp(12),dp(20),0);
+        RadioGroup modes=new RadioGroup(this);modes.setOrientation(LinearLayout.HORIZONTAL);
+        for(String m:new String[]{"原声","静音","重配音"}){
+            RadioButton b=new RadioButton(this);b.setId(View.generateViewId());b.setText(m);b.setTextSize(14);
+            modes.addView(b,new RadioGroup.LayoutParams(-2,-2,1));if(m.equals(soundMode()))modes.check(b.getId());
+        }
+        add(panel,modes,-1,-2,0,0);
+        LinearLayout mix=box(false);add(panel,mix,-1,-2,0,6);
+        add(mix,label("移除录屏原声和人声，按动作重放音效。配乐会跨片段连续播放。",13,DIM,false),-1,-2,0,0);
+        LinearLayout pick=box(true);add(mix,pick,-1,46,0,12);
+        songPick=button(musicName(music),false,v->{
+            Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(i,31);
+        });songPick.setSingleLine();songPick.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        add(pick,songPick,0,43,1,0);
+        add(pick,button("移除",false,v->{pendingMusic=null;songPick.setText(musicName(null));}),-2,43,0,5);
+        CheckBox looping=new CheckBox(this);looping.setText("配乐不足时循环");looping.setChecked(loop);add(mix,looping,-1,40,0,5);
+        SeekBar b=gain(mix,"配乐",bgm,-1),j=gain(mix,"跳跃",jump,0),s=gain(mix,"存档",save,1);
+        TextView tip=label("原声保留录屏已有的声音。重配音可添加自己的音乐和跳跃、存档音效。",14,DIM,false);
+        add(panel,tip,-1,-2,0,8);
+        Runnable show=()->{boolean on=((RadioButton)modes.getChildAt(2)).isChecked();mix.setVisibility(on?View.VISIBLE:View.GONE);tip.setVisibility(on?View.GONE:View.VISIBLE);};
+        modes.setOnCheckedChangeListener((rg,id)->show.run());show.run();
+        ScrollView sv=new ScrollView(this);sv.addView(panel);
+        AlertDialog dlg=new AlertDialog.Builder(this).setTitle("声音与配乐").setView(sv)
+          .setNegativeButton("取消",null).setPositiveButton("应用",null)
+          .setNeutralButton(clips.isEmpty()?null:"应用并预览",null).create();
+        dlg.setOnDismissListener(q->{stopDemo();songPick=null;});
+        dlg.show();
+        View.OnClickListener apply=v->{
+            boolean on=((RadioButton)modes.getChildAt(2)).isChecked();
+            if(on&&j.getProgress()+s.getProgress()==0&&(pendingMusic==null||b.getProgress()==0)){
+                Toast.makeText(this,"请开启至少一项音效或添加配乐",Toast.LENGTH_SHORT).show();return;
+            }
+            remix=on;mute=((RadioButton)modes.getChildAt(1)).isChecked();music=pendingMusic;
+            jump=j.getProgress();save=s.getProgress();bgm=b.getProgress();loop=looping.isChecked();
+            if(music!=null)try{getContentResolver().takePersistableUriPermission(music,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+            getPreferences(0).edit().putBoolean("mute",mute).putBoolean("remix",remix).putString("song",music==null?null:music.toString())
+              .putInt("jump",jump).putInt("save",save).putInt("bgm",bgm).putBoolean("loop",loop).apply();
+            soundButton.setText("声音 · "+soundMode());invalidateFilm();
+            status.setText("已应用"+soundMode()+"  ·  点「预览成片」检查音画");
+            dlg.dismiss();if(v==dlg.getButton(-3))render(true);
+        };
+        dlg.getButton(-1).setOnClickListener(apply);
+        if(!clips.isEmpty())dlg.getButton(-3).setOnClickListener(apply);
+    }
+    LinearLayout tools,title,controls;
+    Trim trimmer;
+    String exact(double time){
+        long t=Math.round(time*1000);
+        return String.format(Locale.ROOT,"%02d:%02d.%03d",t/60000,t/1000%60,t%1000);
+    }
+    void trim(){
+        if(current<0||job!=null||trimmer!=null)return;
+        pause();
+        trimmer=new Trim();trimmer.show();
+    }
+    final class Trim{
+        final Clip clip=clips.get(current);
+        final double oldStart=clip.start,oldEnd=clip.end;
+        final int lower,upper;
+        final LinearLayout pane=box(false);
+        final TextView[] labels=new TextView[2];
+        final SeekBar[] sliders=new SeekBar[2];
+        final ScrollView scroll=new ScrollView(MainActivity.this);
+        int left,right;
+        Trim(){
+            int i=current;
+            lower=i>0&&clips.get(i-1).source==clip.source?ticks(clips.get(i-1).end):0;
+            upper=i+1<clips.size()&&clips.get(i+1).source==clip.source?ticks(clips.get(i+1).start)
+              :(int)Math.floor(sources.get(clip.source).duration*30/1e6+.0001);
+            left=ticks(clip.start);right=ticks(clip.end);
+        }
+        int ticks(double t){return (int)Math.round(t*30);}
+        void show(){
+            if(upper-lower<3){trimmer=null;status.setText("片段可调整范围不足");return;}
+            choose.setEnabled(false);options.setEnabled(false);
+            for(View v:new View[]{title,rows,controls,tools})v.setVisibility(View.GONE);
+            scroll.addView(pane);add(edit,scroll,-1,0,1.4f,6);
+            for(int i=0;i<2;i++){
+                final int n=i;
+                LinearLayout line=box(true);add(pane,line,-1,40,0,6);
+                add(line,labels[i]=label("",14,INK,true),0,-1,1,0);
+                add(line,button("−1 格",false,v->move(n,(n==0?left:right)-1)),-2,38,0,4);
+                add(line,button("+1 格",false,v->move(n,(n==0?left:right)+1)),-2,38,0,4);
+                SeekBar s=sliders[i]=new SeekBar(MainActivity.this);
+                s.setMax(upper-lower);s.setContentDescription(i==0?"起点":"终点");
+                add(pane,s,-1,36,0,0);
+                s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                    public void onStartTrackingTouch(SeekBar v){pause();}
+                    public void onStopTrackingTouch(SeekBar v){}
+                    public void onProgressChanged(SeekBar v,int value,boolean user){if(user)move(n,lower+value);}
+                });
+            }
+            LinearLayout line=box(true);add(pane,line,-1,46,0,8);
+            add(line,button("撤销",false,v->finish(false)),0,44,1,0);
+            add(line,button("还原识别",false,v->{left=Math.max(lower,Math.min(upper-3,ticks(clip.originalStart)));move(1,ticks(clip.originalEnd));}),0,44,1.4f,5);
+            add(line,button("完成",true,v->finish(true)),0,44,1,5);
+            move(0,left);
+        }
+        void move(int side,int value){
+            pause();
+            if(side==0)left=Math.max(lower,Math.min(value,right-3));
+            else right=Math.min(upper,Math.max(left+3,value));
+            clip.start=left/30d;clip.end=right/30d;
+            labels[0].setText("起点  "+exact(clip.start));labels[1].setText("终点  "+exact(clip.end));
+            sliders[0].setProgress(left-lower);sliders[1].setProgress(right-lower);
+            int time=side==0?left:right-1;
+            seek.setMax((int)Math.round((right-left)*1000d/30));seek.setProgress((int)Math.round((time-left)*1000d/30));
+            range.setText(stamp(clip.end-clip.start));
+            if(ready)player.seekTo(Math.round(time*1000d/30),android.media.MediaPlayer.SEEK_CLOSEST);
+            status.setText("每格 1/30 秒  ·  最少 3 格  ·  播放检查本段原声");
+        }
+        void finish(boolean apply){
+            pause();trimmer=null;edit.removeView(scroll);
+            for(View v:new View[]{title,rows,controls,tools})v.setVisibility(View.VISIBLE);
+            choose.setEnabled(true);options.setEnabled(true);
+            if(!apply){clip.start=oldStart;clip.end=oldEnd;}else invalidateFilm();
+            update();select(current,false);
+            status.setText(apply?"已调整  "+exact(clip.start)+" – "+exact(clip.end)+(clip.keep?"":"  ·  此段未勾选"):"已撤销本次调整");
+        }
+    }
+    @Override public void onBackPressed(){
+        if(trimmer!=null){trimmer.finish(false);return;}
+        if(job!=null){job.cancelled=true;return;}
+        super.onBackPressed();
     }
     void settings(){
         pause();LinearLayout panel=box(false);panel.setPadding(dp(24),dp(8),dp(24),0);
-        CheckBox silent=new CheckBox(this),tail=new CheckBox(this),compact=new CheckBox(this);
-        silent.setText("静音导出");silent.setChecked(mute);tail.setText("默认排除未确认的末轮");tail.setChecked(noTail);
+        add(panel,button("声音与配乐  ·  "+soundMode(),false,v->sounds()),-1,44,0,6);
+        CheckBox tail=new CheckBox(this),compact=new CheckBox(this);
+        tail.setText("默认排除未确认的末轮");tail.setChecked(noTail);
         compact.setText("省电导出（宽度上限 960）");compact.setChecked(width==960);
-        for(CheckBox b:new CheckBox[]{silent,compact,tail})add(panel,b,-1,46,0,0);
-        SeekBar shortest=slider(panel,"最短片段",minimum,5,40),after=slider(panel,"存档后保留",pad,0,24);
-        add(panel,label("识别选项在重新导入或追加时生效。追加会按列表顺序重新识别全部素材。原声导出支持相同规格的 AAC 音轨。",13,DIM,false),-1,-2,0,12);
+        for(CheckBox b:new CheckBox[]{compact,tail})add(panel,b,-1,46,0,0);
+        SeekBar shortest=slider(panel,"最短片段",minimum,25,200),after=slider(panel,"存档后保留",pad,0,120);
+        add(panel,label("识别选项在重新导入或追加时生效。手动调整后追加可保留切点和勾选。原声导出支持相同规格的 AAC 音轨。",13,DIM,false),-1,-2,0,12);
         ScrollView sv=new ScrollView(this);sv.addView(panel);
         new AlertDialog.Builder(this).setTitle("剪辑设置").setView(sv).setNegativeButton("取消",null).setPositiveButton("保存",(d,i)->{
-            mute=silent.isChecked();noTail=tail.isChecked();width=compact.isChecked()?960:1280;
-            minimum=shortest.getProgress()/20d;pad=after.getProgress()/20d;
-            getPreferences(0).edit().putBoolean("mute",mute).putBoolean("tail",noTail).putInt("w",width).putFloat("min",(float)minimum).putFloat("pad",(float)pad).apply();
+            if(width!=(compact.isChecked()?960:1280))invalidateFilm();noTail=tail.isChecked();width=compact.isChecked()?960:1280;
+            minimum=shortest.getProgress()/100d;pad=after.getProgress()/100d;
+            getPreferences(0).edit().putBoolean("tail",noTail).putInt("w",width).putFloat("min",(float)minimum).putFloat("pad",(float)pad).apply();
         }).show();
     }
     SeekBar slider(LinearLayout root,String name,double initial,int min,int max){
-        TextView t=label("",14,INK,true);add(root,t,-1,32,0,8);SeekBar s=new SeekBar(this);s.setMin(min);s.setMax(max);s.setProgress((int)Math.round(initial*20));
+        TextView t=label("",14,INK,true);add(root,t,-1,32,0,8);SeekBar s=new SeekBar(this);s.setMin(min);s.setMax(max);s.setProgress((int)Math.round(initial*100));
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar b,int v,boolean u){t.setText(name+"   "+v/20d+" 秒");}
+            public void onProgressChanged(SeekBar b,int v,boolean u){t.setText(name+"   "+v/100d+" 秒");}
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
-        });t.setText(name+"   "+s.getProgress()/20d+" 秒");add(root,s,-1,35,0,0);return s;
+        });t.setText(name+"   "+s.getProgress()/100d+" 秒");add(root,s,-1,35,0,0);return s;
     }
-    @Override protected void onPause(){pause();super.onPause();}
+    @Override protected void onPause(){pause();if(movie!=null)movie.pause();stopDemo();super.onPause();}
     @Override protected void onStop(){ready=false;super.onStop();}
     @Override protected void onStart(){super.onStart();if(job==null&&current>=0&&!ready){loaded=-1;select(current,false);}}
-    @Override protected void onDestroy(){if(job!=null)job.cancelled=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);video.stopPlayback();super.onDestroy();}
+    @Override protected void onDestroy(){if(job!=null)job.cancelled=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);video.stopPlayback();if(movie!=null)movie.stopPlayback();if(preview!=null)preview.delete();super.onDestroy();}
 }

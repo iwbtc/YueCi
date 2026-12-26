@@ -8,7 +8,7 @@ import java.io.*;
 import java.util.*;
 
 final class Detector {
-    static final int HZ=15;
+    static final int HZ=30;
     final float[] model;
     final int[] pixel=new int[200*208];
     final float[] hidden=new float[32];
@@ -27,13 +27,13 @@ final class Detector {
         float[] a=new float[length];ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a);return a;
     }
     Detector(Context ctx)throws IOException{model=resource(ctx,"model.bin",12716);}
+    final float[] input=new float[384];
     int digit(int x,int y){
+        int z=0;
+        for(int r=0;r<24;r++)for(int u=0;u<16;u++)input[z++]=pixel[(y+r)*200+x+u]*(1f/255);
         for(int h=0;h<32;h++){
             float v=model[12288+h];int j=h*384;
-            for(int r=0;r<24;r++){
-                int p=(r+y)*200+x;
-                for(int u=0;u<16;u++)v+=model[j++]*(pixel[p+u]/255f);
-            }
+            for(int i=0;i<384;i++)v+=model[j++]*input[i];
             hidden[h]=Math.max(0,v);
         }
         float top=-Float.MAX_VALUE;int best=11;
@@ -68,9 +68,14 @@ final class Detector {
     int sampleIndex;
     void frame(Image image,long timeUs){
         int tick=(int)Math.round(timeUs*HZ/1e6);
-        if(tick<frames.size())return;
+        if(tick<frames.size()-1)return;
+        if(tick==frames.size()-1){
+            Point old=frames.remove(tick);
+            if(old.count>=0&&old.valid())confidence--;
+        }
         if(tick>HZ*3600*24)throw new IllegalArgumentException("录屏时间戳异常");
-        while(frames.size()<tick)frames.add(MISS);
+        Point previous=frames.size()>0 && tick-frames.size()<12?frames.get(frames.size()-1):MISS;
+        while(frames.size()<tick)frames.add(previous);
         Point v=MISS;
         if(bestMode>=0)v=read(image,bestMode);
         if(!v.valid() && (bestMode<0 || ++sampleIndex%10==0)){
@@ -83,6 +88,35 @@ final class Detector {
         if(v.count>=0&&v.valid())confidence++;
         frames.add(v);
     }
+    static final int[] gray=new int[256];
+    static {for(int i=0;i<256;i++)gray[i]=Math.min(255,Math.max(0,Math.round((i-16)*255f/219)));}
+    static final class Axis {
+        final int[] off;int size;
+        int[] index;float[] weight;
+        Axis(int count){off=new int[count+1];}
+        void prepare(int input){
+            size=input;
+            int n=off.length-1,at=0;
+            if(index==null||index.length<input+2*n){index=new int[input+2*n];weight=new float[index.length];}
+            double ratio=input/(double)n;
+            for(int i=0;i<n;i++){
+                off[i]=at;
+                if(ratio<=1){
+                    double center=Math.min(input-1,Math.max(0,(i+.5)*ratio-.5));
+                    int p=(int)center;
+                    index[at]=p;weight[at++]=(float)(1-(center-p));
+                    if(center>p){index[at]=p+1;weight[at++]=(float)(center-p);}
+                }else{
+                    double left=i*ratio,right=(i+1)*ratio;
+                    for(int j=(int)left;j<right&&j<input;j++){
+                        index[at]=j;weight[at++]=(float)((Math.min(j+1,right)-Math.max(j,left))/ratio);
+                    }
+                }
+            }
+            off[n]=at;
+        }
+    }
+    final Axis cols=new Axis(200),rows=new Axis(208);
     Point read(Image image,int mode){
         Rect rect=image.getCropRect();int w=rect.width(),h=rect.height();
         int left=0,top=0;double scale=h/800d;
@@ -90,16 +124,32 @@ final class Detector {
         if(mode==2)left=(w-h*16/9)/2;
         if(mode>=3){scale=w/(mode==3?1280d:1422.2222);top=(h-(int)(800*scale))/2;}
         if(left<0 || top<0 || left+200*scale>w || top+208*scale>h)return MISS;
+        int cw=2*(int)Math.rint(100*scale),ch=2*(int)Math.rint(104*scale);
+        if(left+cw>w||top+ch>h||cw<2||ch<2)return MISS;
         Image.Plane plane=image.getPlanes()[0];ByteBuffer buf=plane.getBuffer();
         int stride=plane.getRowStride(),step=plane.getPixelStride(),base=buf.position()+(rect.top+top)*stride+(rect.left+left)*step;
-        int first=0;
-        // A few rows are enough to reject frames outside the game.
-        for(int y=0;y<208;y++){
-            int a=base+(int)((y+.25)*scale)*stride,b=base+(int)((y+.75)*scale)*stride;
-            for(int x=0;x<200;x++){
-                int i=(int)((x+.25)*scale)*step,j=(int)((x+.75)*scale)*step;
-                int l=((buf.get(a+i)&255)+(buf.get(a+j)&255)+(buf.get(b+i)&255)+(buf.get(b+j)&255))/4;
-                pixel[first++]=Math.min(255,Math.max(0,(l-16)*255/219));
+        boolean identity=cw==200&&ch==208;
+        if(!identity&&(cw!=cols.size||ch!=rows.size)){cols.prepare(cw);rows.prepare(ch);}
+        // Decode only the rows actually used by the HUD. Match the even crop and
+        // resampling centers of the desktop area filter, including small recordings.
+        for(int y=20;y<195;y++){
+            if(y>44&&y<71||y>94&&y<121||y>144&&y<171)continue;
+            int first=y*200;
+            if(identity){
+                int p=base+y*stride;
+                for(int x=0;x<164;x++)pixel[first+x]=gray[buf.get(p+x*step)&255];
+            }else{
+                for(int x=0;x<164;x++){
+                    float l=0;
+                    for(int j=rows.off[y];j<rows.off[y+1];j++){
+                        int p=base+rows.index[j]*stride;
+                        float r=0;
+                        for(int i=cols.off[x];i<cols.off[x+1];i++)
+                            r+=cols.weight[i]*(buf.get(p+cols.index[i]*step)&255);
+                        l+=rows.weight[j]*r;
+                    }
+                    pixel[first+x]=gray[Math.round(l)];
+                }
             }
             if(y==24 && mean(30,21)+mean(40,21)<335)return MISS;
         }
@@ -110,64 +160,8 @@ final class Detector {
         int n=0;for(int i=0;i<6;i++){int d=digit((int)Math.rint(66+16.5*i),20);if(d>=10)break;n=n*10+d;}
         return new Point(n==0?-2:n,coord(121),coord(171));
     }
-    int deaths,saveIndex;
-    void plan(int source,boolean lastSource,double min,double pad,List<Clip> out){
-        int i=0;
-        while(i<frames.size()){
-            if(!frames.get(i).valid()){i++;continue;}
-            int s=i,end=s;
-            while(i<frames.size()&&i-end<7){if(frames.get(i).valid())end=i;i++;}
-            if(end-s<HZ)continue;
-            int start=s,prev=-1;
-            for(int k=s;k<=end;){
-                int a=k,n=frames.get(k).count;
-                while(k<=end&&frames.get(k).count==n)k++;
-                if(n<0||k-a<2)continue;
-                if(prev>=0&&n>prev&&n-prev<=5){
-                    int spawn=a;
-                    Point hit=frames.get(a);
-                    while(spawn+1<=end && spawn<a+18 && (!frames.get(spawn).valid()||frames.get(spawn).dist(hit)<.15))spawn++;
-                    if(spawn+1<=end && frames.get(spawn).dist(frames.get(spawn+1))>.75)spawn++;
-                    pick(source,start,a,frames.get(spawn),false,false,min,pad,out);
-                    start=spawn;deaths++;
-                }
-                if(prev<0 || Math.abs(n-prev)<=5 || k-a>12)prev=n;
-            }
-            if(start<end)pick(source,start,end+1,MISS,true,lastSource&&i>=frames.size()-HZ*3,min,pad,out);
-        }
-    }
-    void pick(int src,int start,int end,Point next,boolean tail,boolean keepTail,double min,double pad,List<Clip> clips){
-        if(end-start<min*HZ)return;
-        Point origin=frames.get(start);int at=-1;
-        while(saveIndex<saves.size() && Math.round(saves.get(saveIndex)*HZ)<start+4)saveIndex++;
-        for(int j=saveIndex;j<saves.size();j++){
-            double s=saves.get(j);
-            int f=(int)Math.round(s*HZ);
-            if(f>=end)break;
-            if(f<start+4)continue;
-            Point p=frames.get(f);
-            if(!p.valid()||p.dist(origin)<=.72)continue;
-            if(at<0||frames.get(at).dist(p)>.72||f-at<=3)at=f;
-        }
-        boolean sound=at>=0;
-        if(next.valid()&&next.dist(origin)>.72){
-            double best=.19;int found=-1;
-            for(int i=start+5;i<end-1;i++){
-                Point p=frames.get(i);double dist=p.dist(next);
-                if(dist<best&&p.dist(frames.get(i+1))<.55){best=dist;found=i;}
-            }
-            if(found>=0 && found-start>=HZ){
-                if(at>=0&&Math.abs(found-at)<HZ){
-                    // Retain a nearby save chime even when the respawn coordinates led to an earlier cut.
-                    at=Math.max(found,at);
-                }else if(found>at){at=found;sound=false;}
-            }
-        }
-        if(at<0&&!tail)return;
-        int stop=at<0?end:Math.min(end,at+(int)Math.round(pad*HZ));
-        if(stop-start<min*HZ)return;
-        int move=start;while(move+1<stop&&frames.get(move).dist(origin)<.08)move++;
-        if(move-start>2*HZ)start=move-4;
-        if(stop-start>=min*HZ)clips.add(new Clip(src,start/(double)HZ,stop/(double)HZ,sound?"存档音":at>=0?"复活坐标":"末轮待确认",at>=0||keepTail));
+    int deaths;
+    void plan(int source,boolean last,double min,double pad,List<Clip> out){
+        deaths=new Planner(frames,saves,source,min,pad).build(last,out);
     }
 }
