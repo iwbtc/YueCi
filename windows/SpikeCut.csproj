@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<ApplicationIcon>app.ico</ApplicationIcon><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
+<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseWPF>true</UseWPF>
+<AssemblyName>SpikeCut</AssemblyName><Product>越刺 · 跳刺自动剪辑</Product><Version>2.1.0</Version><PublishSingleFile>true</PublishSingleFile>
+<SelfContained>false</SelfContained><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+<DebugType>none</DebugType><InvariantGlobalization>false</InvariantGlobalization>
+</PropertyGroup>
+<ItemGroup><EmbeddedResource Include="model.bin" /><EmbeddedResource Include="sound.bin" /><EmbeddedResource Include="features.bin" /><Resource Include="Valley.png"/><Resource Include="Sakura.png"/><Resource Include="Skies.png"/><Resource Include="Chapters.png"/></ItemGroup>
+</Project>

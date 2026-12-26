@@ -1,0 +1,586 @@
+<Window xmlns:local="clr-namespace:SpikeCut" x:Class="SpikeCut.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="越刺 2.1  ·  跳刺自动剪辑" Width="1260" Height="868" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen"
+ Background="{DynamicResource Base}" Foreground="{DynamicResource Text}" FontFamily="Microsoft YaHei UI" FontSize="13" AllowDrop="True" PreviewDragOver="DragPreview" PreviewDragLeave="DragExit" PreviewDrop="OnDrop" PreviewKeyDown="KeyDownWindow" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+ <WindowChrome.WindowChrome><WindowChrome CaptionHeight="62" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
+ <Window.Resources><ResourceDictionary Source="Theme.xaml"/></Window.Resources>
+ <Grid x:Name="Shell" Background="{DynamicResource Base}">
+  <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="*"/><RowDefinition Height="Auto" MinHeight="88"/></Grid.RowDefinitions>
+  <Border Visibility="{DynamicResource InkOnly}" Grid.RowSpan="3" IsHitTestVisible="False" Background="{StaticResource Ripples}" Opacity=".115"/>
+
+  <DockPanel Margin="23,0,12,0" LastChildFill="False">
+   <Viewbox Height="39" VerticalAlignment="Center"><Canvas Width="40" Height="40">
+ <Ellipse Width="38" Height="38" Canvas.Left="1" Canvas.Top="1" Fill="{DynamicResource Sun}"/>
+ <Path Fill="{DynamicResource Base}" Data="M0 30 L13 14 17 19 26 7 42 31 42 42 0 42 Z"/>
+ <Path Fill="{DynamicResource TextGold}" Data="M0 31 L13 14 8 25 14 21 Z M10 34 L26 7 22 20 27 17 Z"/>
+ <Path Fill="{DynamicResource LogoMark}" Data="M19 34 L29 21 39 34 31 30 29 26 26 32 Z"/>
+</Canvas></Viewbox>
+   <TextBlock FontSize="25" FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Brand}">越刺</TextBlock>
+   <Border Name="SubtitleLine" Background="{DynamicResource Divider}" Width="1" Height="16" Margin="16,0"/>
+   <TextBlock Name="Subtitle" Width="104" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" Text="自动剪辑"/>
+   <TextBlock Name="VersionText" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center" Margin="9,3,0,0">v2.1</TextBlock>
+   <Border Background="{DynamicResource DemoWell}" CornerRadius="16" Margin="14,0,0,0" Padding="3" BorderThickness="1" BorderBrush="{DynamicResource Line}" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+    <StackPanel Orientation="Horizontal">
+     <Button Name="InkButton" Style="{StaticResource Ghost}" Click="ChangeSkin" Padding="11,6" ToolTip="暮山 · 国风"><StackPanel Orientation="Horizontal"><Ellipse Width="9" Height="9" Fill="#FF9860" Margin="0,1,6,0"/><TextBlock Text="国风"/></StackPanel></Button>
+     <Button Name="SummerButton" Style="{StaticResource Ghost}" Click="ChangeSkin" Padding="11,6" ToolTip="晴空 · 二次元"><StackPanel Orientation="Horizontal"><Ellipse Width="9" Height="9" Fill="#FF9CCE" Margin="0,1,6,0"/><TextBlock Text="二次元"/></StackPanel></Button>
+     <Button Name="PaperButton" Style="{StaticResource Ghost}" Click="ChangeSkin" Padding="11,6" ToolTip="留白 · 极简"><StackPanel Orientation="Horizontal"><Ellipse Width="9" Height="9" Fill="#5CB59F" Margin="0,1,6,0"/><TextBlock Text="极简"/></StackPanel></Button>
+    </StackPanel>
+   </Border>
+   <Button Name="MotionButton" Click="ChangeMotion" Style="{StaticResource Ghost}" VerticalAlignment="Center" Margin="12,0,0,0" Padding="6,5" WindowChrome.IsHitTestVisibleInChrome="True">
+    <StackPanel Orientation="Horizontal">
+     <Path Name="MotionMark" Width="21" Height="17" Data="M1 5 H11 C17 5 16 -1 12 1 M3 9 H17 C21 9 21 4 18 4 M7 13 H12 C16 13 15 17 12 16" StrokeThickness="1.4" Stroke="{DynamicResource ArrowAccent}"/>
+     <TextBlock Name="MotionText" Margin="5,0,0,0" FontSize="12" Text="动效"/>
+    </StackPanel>
+   </Button>
+   <StackPanel Name="TopActions" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" Orientation="Horizontal">
+    <Button Name="PreferencesButton" Style="{StaticResource Ghost}" Click="ShowPreferences" ToolTip="导出设置  (Ctrl + ,)" Padding="10,8"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE713;"/><TextBlock Name="SettingsLabel" Text="设置" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+    <Button Style="{StaticResource Ghost}" Click="Help" ToolTip="使用说明" Padding="11,8"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M9 1.6 A7.4 7.4 0 1 1 8.99 1.6 M6.7 6.8 C7 3.9 11.6 4 11.4 6.7 C11.4 8.4 9 8.4 9 10 M9 12.8 V13"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Name="HelpLabel" Text="使用说明"/></StackPanel></Button>
+    <Button Name="BatchButton" Style="{StaticResource Ghost}" Click="ManageBatch" Margin="5,0,12,0"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M1.5 6 L9 2 16.5 6 9 10 Z M1.5 9 L9 13 16.5 9 M1.5 12 L9 16 16.5 12"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Name="BatchLabel" Text="多段合剪"/></StackPanel></Button>
+    <Button Name="Import" Click="Choose" BorderBrush="{DynamicResource ButtonEdge}" Background="{DynamicResource ButtonDark}"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M9 2 V16 M2 9 H16"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="导入录屏"/></StackPanel></Button>
+    <Border Background="{DynamicResource Divider}" Width="1" Height="19" Margin="20,0,10,0"/>
+    <Button Style="{StaticResource Caption}" Click="MinimizeWindow" ToolTip="最小化">&#xE921;</Button>
+    <Button Style="{StaticResource Caption}" Name="Maximize" Click="MaximizeWindow" ToolTip="最大化">&#xE922;</Button>
+    <Button Style="{StaticResource Caption}" Tag="Close" Click="CloseWindow" ToolTip="关闭">&#xE8BB;</Button>
+   </StackPanel>
+  </DockPanel>
+  <Grid Grid.Row="1" Margin="22,0,22,0">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="{DynamicResource RailWidth}"/><ColumnDefinition Width="378"/></Grid.ColumnDefinitions>
+   <Grid>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition Height="144"/></Grid.RowDefinitions>
+    <Border Name="Stage" Style="{StaticResource Card}" Background="#09131C" ClipToBounds="True">
+     <Grid>
+      <MediaElement Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform" MouseLeftButtonDown="TogglePreview" MediaOpened="Opened" MediaEnded="Ended" MediaFailed="PreviewFailed"/>
+      <Border Name="Welcome" CornerRadius="{DynamicResource HeroCorner}" SizeChanged="FrameArt">
+       <Border CornerRadius="{DynamicResource HeroCorner}" Background="{DynamicResource HeroShade}">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="7*"/><ColumnDefinition Width="39*"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
+         <Grid Grid.ColumnSpan="3" Visibility="{DynamicResource PaperOnly}" ClipToBounds="True">
+          <Viewbox HorizontalAlignment="Right" Margin="0,0,0,0" Stretch="Uniform" Width="{Binding ActualWidth,ElementName=PaperSpace}">
+           <Canvas Width="440" Height="420">
+            <Ellipse Width="320" Height="320" Canvas.Left="65" Canvas.Top="44" Fill="#E5F0EB"/>
+            <Ellipse Width="244" Height="244" Canvas.Left="103" Canvas.Top="82" Fill="#D1E6DC"/>
+            <Path Stroke="#6C9E92" StrokeThickness="1.7" StrokeDashArray="3 5" Data="M8 322 C141 340 204 221 114 238 C74 250 115 315 204 213"/>
+            <Path Fill="#2C655C" Data="M117 169 L362 78 238 274 205 201 Z"/>
+            <Path Fill="#FFFFFF" Data="M79 160 L363 78 171 190 Z"/>
+            <Path Fill="#98C8BA" Data="M171 190 L363 78 166 246 Z"/>
+            <Path Fill="#456C63" Data="M166 246 L196 200 230 210 Z"/>
+            <Path Fill="#FAFFFD" Data="M193 200 L363 78 267 256 Z"/>
+            <Path Stroke="#95B8AD" StrokeThickness="1.4" Data="M60 110 H104 M90 99 H118 M304 285 H385 M340 295 H365 M297 331 V347 M289 339 H305"/>
+            <Ellipse Width="11" Height="11" Canvas.Left="311" Canvas.Top="258" Fill="#459985"/>
+            <Ellipse Width="12" Height="12" Canvas.Left="145" Canvas.Top="63" Stroke="#93BCAE" StrokeThickness="2"/>
+           </Canvas>
+          </Viewbox>
+         </Grid>
+         <Grid x:Name="PaperSpace" Grid.Column="2" IsHitTestVisible="False"/>
+         <local:Breeze x:Name="Air" Grid.ColumnSpan="3" Margin="8"/>
+         <Viewbox Name="Poem" Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,12">
+          <StackPanel Width="262">
+           <StackPanel Visibility="{DynamicResource InkOnly}">
+           <Grid>
+           <TextBlock FontFamily="{DynamicResource HeaderFont}" FontSize="55" Foreground="#FFF3DF" LineHeight="62" LineStackingStrategy="BlockLineHeight" Margin="-4,0,0,0">千次起跳<LineBreak/>只留一跃</TextBlock>
+           <Border VerticalAlignment="Bottom" Margin="0,0,7,12" HorizontalAlignment="Right" Background="#C13D26" CornerRadius="3" Padding="2" RenderTransformOrigin=".5,.5">
+            <Border.RenderTransform><RotateTransform Angle="-5"/></Border.RenderTransform>
+            <Border BorderBrush="#FFDBAF" BorderThickness=".7" Padding="2,1"><TextBlock Text="越&#10;刺" FontFamily="STXingkai, KaiTi" FontSize="16" Foreground="#FFE9C9"/></Border>
+           </Border></Grid>
+           <TextBlock Text="拖入录屏，自动剪掉失败的尝试" Foreground="#E1E8F2" Margin="0,16,0,25" FontSize="15"/>
+           </StackPanel>
+           <StackPanel Visibility="{DynamicResource SummerOnly}">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+             <Path Data="M9 0 Q10 8 18 9 Q10 10 9 18 Q8 10 0 9 Q8 8 9 0 M23 0 L24 3 27 4 24 5 23 8 22 5 19 4 22 3 Z" Fill="#FFBCE2" Margin="0,0,9,0"/>
+             <TextBlock Text="S U M M E R   F I L M" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" Foreground="#FFE2F7"/>
+            </StackPanel>
+            <TextBlock FontSize="45" FontWeight="Bold" Foreground="#FFF7FC" Text="夏日放映室" Margin="-3,0,0,0"/>
+            <TextBlock FontSize="15" Foreground="#EFF2FF" Text="拖入录屏，剪出喜欢的瞬间。" Margin="0,13,0,24"/>
+           </StackPanel>
+           <StackPanel Visibility="{DynamicResource PaperOnly}">
+            <TextBlock Text="导入录屏" FontSize="36" FontWeight="SemiBold" Foreground="#162E29"/>
+            <TextBlock Text="拖入一段或多段视频，&#10;自动剪去失败片段。" TextWrapping="Wrap" Foreground="#50605B" FontSize="15" Width="223" LineHeight="25" HorizontalAlignment="Left" Margin="0,13,0,25"/>
+           </StackPanel>
+           <Button Name="Pick" Style="{StaticResource Primary}" FontSize="15" Padding="22,13" HorizontalAlignment="Left" Click="Choose" ToolTip="可一次选择多个视频"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M1 5 Q1 3 3 3 H7 L9 5 H15 Q17 5 17 7 V13 Q17 15 15 15 H3 Q1 15 1 13 Z M1 8 H17"/><TextBlock VerticalAlignment="Center" Margin="10,0,0,0" Text="选择录屏"/></StackPanel></Button>
+           <TextBlock Text="MP4  /  MKV  /  MOV  ·  支持多选" FontSize="12" Foreground="{DynamicResource Hint}" Margin="0,15,0,0"/>
+          </StackPanel>
+         </Viewbox>
+        </Grid>
+       </Border>
+      </Border>
+      <Border Name="DropCue" Panel.ZIndex="5" Background="#D20B1622" CornerRadius="4" BorderThickness="2" BorderBrush="#FFBC84" IsHitTestVisible="False" Visibility="Collapsed">
+       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Path Data="M18 1 V24 M8 14 L18 24 28 14 M1 21 V33 H35 V21" StrokeLineJoin="Round" HorizontalAlignment="Center" Stroke="#FFB778" StrokeThickness="2"/>
+        <TextBlock Name="DropHint" HorizontalAlignment="Center" Foreground="#FFF1D4" FontSize="24" FontFamily="{DynamicResource DisplayFont}" FontWeight="Bold" Margin="0,15,0,0"/>
+        <TextBlock Name="DropNote" FontSize="13" Foreground="#D4E4EC" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
+      <TextBlock Name="Fallback" TextAlignment="Center" Visibility="Collapsed" VerticalAlignment="Center" Foreground="#CCD8E3" TextWrapping="Wrap" Margin="20"/>
+      <Border Name="Cover" Background="{DynamicResource HeroImage}" Visibility="Collapsed" CornerRadius="{DynamicResource HeroCorner}">
+
+       <Border Background="#D6091422" CornerRadius="4">
+        <StackPanel VerticalAlignment="Center" Margin="30,0">
+         <TextBlock Name="CoverText" Foreground="#FFEBDC" FontSize="15" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="115" TextTrimming="CharacterEllipsis"/>
+         <Grid Margin="0,12,0,0" Height="38" Width="284" Visibility="{Binding ElementName=Bar,Path=Visibility}">
+          <Path Stroke="{DynamicResource TrackArt}" StrokeThickness="1" Fill="#2D536074" Data="M2 30 L32 14 37 17 55 6 82 25 97 20 122 30 150 24 165 26 191 16 205 20 218 8 224 13 233 10 265 27 282 30 Z"/>
+          <ProgressBar Height="4" Width="280" Maximum="1" Value="{Binding ElementName=Bar,Path=Value}" Margin="0,26,0,0"/>
+          <Canvas Width="280">
+           <Path Visibility="{DynamicResource InkOnly}" Name="FlagPin" Fill="{DynamicResource Pin}" Stroke="#51270F" StrokeThickness=".6" Data="M-1 31 V5 Q5 0 12 4 T22 4 Q15 16 11 12 T1 12 V31 Z"/>
+           <Path Name="FlagBase" Fill="{DynamicResource PinBase}" Data="M-5 32 L0 27 5 32 0 37 Z"/>
+          </Canvas>
+         </Grid>
+        </StackPanel>
+       </Border>
+      </Border>
+      <Border Name="MixViewport" CornerRadius="{DynamicResource HeroCorner}" Background="#080D17" Visibility="Collapsed" MouseLeftButtonDown="TogglePreview"/>
+     </Grid>
+    </Border>
+    <local:Inlay Kind="Cover" Visibility="{Binding ElementName=Welcome,Path=Visibility}"/>
+    <Grid IsHitTestVisible="False" Visibility="{Binding ElementName=Welcome,Path=Visibility}">
+     <local:Inlay Kind="Twinkles" x:Name="Starlight" Visibility="{DynamicResource SummerOnly}"/>
+    </Grid>
+    <local:Inlay Kind="Joint" Grid.Row="1"/>
+    <Border Name="Demo" Grid.Row="2" Style="{StaticResource Card}" Padding="17,12">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel>
+       <Border DockPanel.Dock="Right" Background="{DynamicResource DemoWell}" Padding="2" CornerRadius="7">
+        <StackPanel Orientation="Horizontal"><Button Name="Example0" Click="SwitchExample" FontSize="12" Padding="14,4" Background="{DynamicResource DemoSelect}" Foreground="{DynamicResource DemoInk}">原片</Button><Button Name="Example1" Click="SwitchExample" FontSize="12" Padding="14,4" Background="Transparent" Foreground="{DynamicResource DemoOff}">成片</Button></StackPanel>
+       </Border>
+       <Path Data="M7.5 10 A3.25 3.25 0 1 1 7.4 9.9 L17 2 M7.5 10 A3.25 3.25 0 1 0 7.4 10.1 L17 18" Stroke="{DynamicResource DemoGold}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+       <TextBlock Text="剪辑示例" VerticalAlignment="Center" FontSize="14" FontWeight="Bold" Margin="9,0,12,0"/>
+       <TextBlock Name="ExampleInfo" Foreground="{DynamicResource Dim}" FontSize="12" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid Grid.Row="2" ClipToBounds="True" Name="StoryboardStrip" MouseLeftButtonUp="SwitchExample" SizeChanged="ArrangeExample" Cursor="Hand" ToolTip="点击对比示意画面，实际结果取决于录屏识别情况">
+      <Border Name="Frame0" Background="{DynamicResource DemoCranes}" BorderThickness="1" BorderBrush="{DynamicResource DemoEdge}" CornerRadius="7" HorizontalAlignment="Left" ClipToBounds="True">
+        <Border CornerRadius="6">
+         <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00101B26"/><GradientStop Offset=".35" Color="#1008141D"/><GradientStop Offset="1" Color="#B508141D"/></LinearGradientBrush></Border.Background>
+         <StackPanel Orientation="Horizontal" Margin="10,0,0,7" VerticalAlignment="Bottom">
+          <Path Fill="{DynamicResource ClipMark}" Data="{DynamicResource DemoIcon}"/>
+          <TextBlock Text="{DynamicResource Scene0}" FontSize="12" Foreground="#FFF2D5" FontWeight="Bold" Margin="6,0,0,0"/>
+         </StackPanel>
+        </Border>
+       </Border>
+<Border Name="Frame1" Background="{DynamicResource DemoBlank}" BorderThickness="1" BorderBrush="{DynamicResource DemoBorder}" CornerRadius="7" HorizontalAlignment="Left" ClipToBounds="True">
+        <Border CornerRadius="6">
+         <Border.Background><DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,10,10">
+          <DrawingBrush.Drawing><GeometryDrawing Brush="#293644" Geometry="M0 9 L9 0 10 0 0 10 Z M9 10 L10 9 10 10 Z"/></DrawingBrush.Drawing></DrawingBrush></Border.Background>
+         <Viewbox StretchDirection="DownOnly" Margin="4">
+          <StackPanel>
+           <Path HorizontalAlignment="Center" Fill="{DynamicResource TrimIcon}" Data="{DynamicResource RemoveIcon}"/>
+           <TextBlock Text="跳过" Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource TrimText}"/>
+          </StackPanel>
+         </Viewbox>
+        </Border>
+       </Border>
+<Border Name="Frame2" Background="{DynamicResource DemoBridge}" BorderThickness="1" BorderBrush="{DynamicResource DemoEdge}" CornerRadius="7" HorizontalAlignment="Left" ClipToBounds="True">
+        <Border CornerRadius="6">
+         <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00101B26"/><GradientStop Offset=".35" Color="#1008141D"/><GradientStop Offset="1" Color="#B508141D"/></LinearGradientBrush></Border.Background>
+         <StackPanel Orientation="Horizontal" Margin="10,0,0,7" VerticalAlignment="Bottom">
+          <Path Fill="{DynamicResource ClipMark}" Data="{DynamicResource DemoIcon}"/>
+          <TextBlock Text="{DynamicResource Scene1}" FontSize="12" Foreground="#FFF2D5" FontWeight="Bold" Margin="6,0,0,0"/>
+         </StackPanel>
+        </Border>
+       </Border>
+<Border Name="Frame3" Background="{DynamicResource DemoBlank}" BorderThickness="1" BorderBrush="{DynamicResource DemoBorder}" CornerRadius="7" HorizontalAlignment="Left" ClipToBounds="True">
+        <Border CornerRadius="6">
+         <Border.Background><DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,10,10">
+          <DrawingBrush.Drawing><GeometryDrawing Brush="#293644" Geometry="M0 9 L9 0 10 0 0 10 Z M9 10 L10 9 10 10 Z"/></DrawingBrush.Drawing></DrawingBrush></Border.Background>
+         <Viewbox StretchDirection="DownOnly" Margin="4">
+          <StackPanel>
+           <Path HorizontalAlignment="Center" Fill="{DynamicResource TrimIcon}" Data="{DynamicResource RemoveIcon}"/>
+           <TextBlock Text="跳过" Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource TrimText}"/>
+          </StackPanel>
+         </Viewbox>
+        </Border>
+       </Border>
+<Border Name="Frame4" Background="{DynamicResource DemoMoon}" BorderThickness="1" BorderBrush="{DynamicResource DemoEdge}" CornerRadius="7" HorizontalAlignment="Left" ClipToBounds="True">
+        <Border CornerRadius="6">
+         <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00101B26"/><GradientStop Offset=".35" Color="#1008141D"/><GradientStop Offset="1" Color="#B508141D"/></LinearGradientBrush></Border.Background>
+         <StackPanel Orientation="Horizontal" Margin="10,0,0,7" VerticalAlignment="Bottom">
+          <Path Fill="{DynamicResource ClipMark}" Data="{DynamicResource DemoIcon}"/>
+          <TextBlock Text="{DynamicResource Scene2}" FontSize="12" Foreground="#FFF2D5" FontWeight="Bold" Margin="6,0,0,0"/>
+         </StackPanel>
+        </Border>
+       </Border>
+      </Grid>
+     </Grid>
+    </Border>
+    <Border Grid.Row="2" Name="EditControls" Visibility="Collapsed" Style="{StaticResource Card}" Padding="17,12">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition/><RowDefinition Height="34"/></Grid.RowDefinitions>
+      <DockPanel>
+       <TextBlock DockPanel.Dock="Right" Name="Details" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" FontSize="12"/>
+       <Path Stroke="{DynamicResource VideoIcon}" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center" Data="M1 1 H17 V14 H1 Z M1 5 H17 M5 5 L8 1 M11 5 L14 1" Margin="0,0,9,0"/>
+       <Grid Margin="0,0,12,0">
+        <ComboBox Name="SourcePicker" SelectionChanged="SourceSelected" Visibility="Collapsed" ToolTip="切换预览和原片时间线">
+         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Name="FileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="原片时间线" FontWeight="SemiBold"/>
+       </Grid>
+      </DockPanel>
+      <Grid Grid.Row="1" Height="36" MouseMove="InspectTime" MouseLeave="HideTime">
+       <Border Height="9" Margin="7,1,7,0" VerticalAlignment="Top">
+        <Border.Background><DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,50,9">
+         <DrawingBrush.Drawing><GeometryDrawing Brush="#516175" Geometry="M0 0 H1 V9 H0 Z M10 5 H11 V9 H10 Z M20 5 H21 V9 H20 Z M30 5 H31 V9 H30 Z M40 5 H41 V9 H40 Z M50 0 L50 0"/></DrawingBrush.Drawing>
+        </DrawingBrush></Border.Background>
+       </Border>
+       <Canvas Name="Track" Margin="7,10,7,0" Height="16" Background="{DynamicResource Channel}" ClipToBounds="True" SizeChanged="DrawTrack"/>
+       <Slider Name="Seek" Tag="Timeline" Margin="0" VerticalAlignment="Center" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Maximum="1" ValueChanged="SeekChanged" IsEnabled="False"/>
+       <Canvas IsHitTestVisible="False" Panel.ZIndex="5">
+        <Border Name="TimeHint" Background="#F508111E" CornerRadius="6" BorderBrush="#5A687A" Padding="9,4" BorderThickness="1" Canvas.Top="-25" Visibility="Collapsed">
+         <TextBlock FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" Name="HoverStamp" Foreground="#FFDFB5"/>
+        </Border>
+       </Canvas>
+      </Grid>
+      <DockPanel Grid.Row="2">
+       <Button Name="Play" Width="38" Padding="0" Background="{DynamicResource PlayButton}" IsEnabled="False" Click="PlayClick" ToolTip="播放 / 暂停　空格" FontFamily="Segoe MDL2 Assets">&#xE768;</Button>
+       <TextBlock Name="Position" FontFamily="Consolas" FontSize="16" VerticalAlignment="Center" Margin="12,0,16,0" Text="00:00.0"/>
+       <Button Name="OutMark" DockPanel.Dock="Right" Padding="9,4" Margin="6,0,0,0" Click="TrimEnd" IsEnabled="False" ToolTip="把所选片段的结束移到当前帧"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M8 3 H13 V15 H8 M2 9 H9"/><TextBlock VerticalAlignment="Center" Margin="3,0,0,0" Text="设为终点"/></StackPanel></Button>
+       <Button Name="InMark" DockPanel.Dock="Right" Padding="9,4" Click="TrimStart" IsEnabled="False" ToolTip="把所选片段的开始移到当前帧"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10 3 H5 V15 H10 M9 9 H16"/><TextBlock VerticalAlignment="Center" Margin="3,0,0,0" Text="设为起点"/></StackPanel></Button>
+       <Button Name="Sequence" DockPanel.Dock="Left" Padding="10,4" Click="PlaySequence" IsEnabled="False"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 4 H11 M2 9 H8 M2 14 H6 M11 8 L16 11.5 11 15 Z"/><TextBlock VerticalAlignment="Center" Margin="5,0,0,0" Name="SequenceLabel" Text="连播"/></StackPanel></Button><Grid/>
+      </DockPanel>
+     </Grid>
+    </Border>
+    <Border Grid.Row="2" Name="MixDeck" Visibility="Collapsed" Style="{StaticResource Card}" Padding="17,11">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition/><RowDefinition Height="34"/></Grid.RowDefinitions>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Click="ReturnToSource" Style="{StaticResource Ghost}" Padding="7,3" ToolTip="回到当前动作对应的原片时间，继续微调切点">返回原片剪辑  ↗</Button>
+       <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Foreground="{DynamicResource TabSelected}" FontWeight="Bold" Text="重配预览" Margin="0,0,15,0"/>
+        <Ellipse Fill="{DynamicResource Ready}" Width="7" Height="7" Margin="0,0,5,0"/><TextBlock Text="跳跃" FontSize="12" Foreground="{DynamicResource Dim}"/>
+        <Path Data="M0 5 L5 0 10 5 5 10 Z" Fill="{DynamicResource Accent}" VerticalAlignment="Center" Margin="13,0,5,0"/><TextBlock Text="存档" FontSize="12" Foreground="{DynamicResource Dim}"/>
+       </StackPanel>
+       <TextBlock Name="MixPart" Margin="12,0,0,0" Foreground="{DynamicResource Dim}" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid Grid.Row="1" VerticalAlignment="Center" Height="48">
+       <Canvas Name="MixMarkers" IsHitTestVisible="False" Margin="7,0" Height="48" SizeChanged="PlotMix"/>
+       <Slider Name="MixSeek" Margin="0,4,0,0" Tag="Timeline" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" VerticalAlignment="Center" Maximum="1" ValueChanged="SeekMix" PreviewMouseLeftButtonDown="DragMix" LostMouseCapture="DropMix" AutomationProperties.Name="重配成片进度"/>
+       <Border VerticalAlignment="Top" Margin="7,0" Height="20" Background="Transparent" MouseMove="InspectMarker" MouseLeave="HideMarker" MouseLeftButtonDown="ClickMarker" x:Name="MarkerZone"/>
+       <Canvas IsHitTestVisible="False">
+        <Border Name="MarkerTip" Background="#F508111E" BorderBrush="#5A687A" BorderThickness="1" CornerRadius="6" Padding="9,4" Canvas.Top="-22" Visibility="Collapsed">
+         <TextBlock Foreground="#FFF6DE" Name="MarkerText" FontSize="12"/>
+        </Border>
+       </Canvas>
+      </Grid>
+      <DockPanel Grid.Row="2">
+       <Button Name="MixPlay" Click="PlayClick" Padding="0" Width="38" Background="{DynamicResource PlayButton}" FontFamily="Segoe MDL2 Assets" ToolTip="播放 / 暂停　空格">&#xE768;</Button>
+       <TextBlock Name="MixTime" FontFamily="Consolas" FontSize="14" Margin="10,0,6,0" VerticalAlignment="Center"/>
+       <Button DockPanel.Dock="Right" Name="NextCue" Click="ReplayCue" Padding="9,4" Margin="5,0,0,0" ToolTip="从下一处音效前 0.55 秒播放">下一处  ›</Button>
+       <Button DockPanel.Dock="Right" Name="LastCue" Click="ReplayCue" Padding="9,4" ToolTip="回看上一处跳跃或存档">‹  上一处</Button>
+       <Button DockPanel.Dock="Right" Click="RestartMix" Style="{StaticResource Ghost}" Padding="8,4">从头</Button>
+       <TextBlock Name="MixCue" Foreground="{DynamicResource TabSelected}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      </DockPanel>
+     </Grid>
+    </Border>
+    <local:Inlay Grid.Row="2"/>
+   </Grid>
+   <local:Inlay Kind="Spine" Grid.Column="1"/>
+   <Canvas Grid.Column="1" Name="Seam" Visibility="{DynamicResource Illustrated}" IsHitTestVisible="False" ClipToBounds="True">
+    <Grid Name="Beacon" Width="{Binding ActualWidth, ElementName=Seam}" Height="52">
+     <Grid Visibility="{DynamicResource InkOnly}">
+     <Grid.Background><RadialGradientBrush><GradientStop Color="#FAFF9742"/><GradientStop Offset="1" Color="#00FF8D48"/></RadialGradientBrush></Grid.Background>
+     <Path Stroke="#FCC67C" StrokeThickness="1.1" Fill="#50291E" Data="M12 13 L19 26 12 39 5 26 Z"/>
+     <Path Fill="#FFE7A3" Data="M12 19 L15.5 26 12 33 8.5 26 Z M12 1 L14 6 12 11 10 6 Z M12 41 L14 46 12 51 10 46 Z"/>
+     </Grid>
+     <local:Inlay Kind="Cat" x:Name="Charm" Visibility="{DynamicResource SummerOnly}" RenderTransformOrigin=".5,.25">
+      <local:Inlay.RenderTransform><RotateTransform x:Name="CharmTilt"/></local:Inlay.RenderTransform>
+     </local:Inlay>
+    </Grid>
+   </Canvas>
+   <Border Name="Side" Grid.Column="2" Style="{StaticResource Card}" Padding="14">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="53"/><RowDefinition/></Grid.RowDefinitions>
+     <Border VerticalAlignment="Top" Height="43" CornerRadius="10">
+      <UniformGrid Columns="2">
+       <Button Name="ClipsTab" Style="{StaticResource Tab}" Tag="On" Click="ShowClips"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 2 H16 V16 H2 Z M2 6 H16 M2 12 H16 M6 2 V16 M12 2 V16"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="保留片段"/></StackPanel></Button>
+       <Button Name="ParamsTab" Style="{StaticResource Tab}" Click="ShowSettings"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 5 H5 M9 5 H16 M2 13 H9 M13 13 H16 M7 3 A2 2 0 1 0 7.01 3 M11 11 A2 2 0 1 0 11.01 11"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="剪辑参数"/></StackPanel></Button>
+      </UniformGrid>
+     </Border>
+     <Grid Name="Results" Grid.Row="1">
+      <Grid.RowDefinitions><RowDefinition Height="84"/><RowDefinition/><RowDefinition Height="51"/></Grid.RowDefinitions>
+      <Grid Margin="0,0,0,10">
+       <Border Background="{DynamicResource Moon}" CornerRadius="8"/>
+       <Border Background="{DynamicResource StatsShade}" CornerRadius="8"/>
+       <UniformGrid Columns="3" VerticalAlignment="Center">
+        <StackPanel><TextBlock TextAlignment="Center" Foreground="{DynamicResource StatsText}" Text="识别死亡" FontSize="12"/><TextBlock Name="Deaths" TextAlignment="Center" FontFamily="Consolas" FontSize="22" FontWeight="Bold" Margin="0,7,0,0" Text="—" /></StackPanel>
+<StackPanel><TextBlock TextAlignment="Center" Foreground="{DynamicResource StatsText}" Text="保留片段" FontSize="12"/><TextBlock Name="Count" TextAlignment="Center" FontFamily="Consolas" FontSize="22" FontWeight="Bold" Margin="0,7,0,0" Text="—" /></StackPanel>
+<StackPanel><TextBlock TextAlignment="Center" Foreground="{DynamicResource StatsText}" Text="预计成片" FontSize="12"/><TextBlock Name="Duration" TextAlignment="Center" FontFamily="Consolas" FontSize="22" FontWeight="Bold" Margin="0,7,0,0" Text="—" Foreground="{DynamicResource Accent}"/></StackPanel>
+       </UniformGrid>
+       <UniformGrid Columns="3" IsHitTestVisible="False"><Border/><Border BorderThickness="1,0" BorderBrush="{DynamicResource Line}" Height="30"/><Border/></UniformGrid>
+
+      </Grid>
+      <ListBox Grid.Row="1" Name="Rows" SelectionChanged="SelectClip" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0">
+       <ListBox.ItemTemplate><DataTemplate>
+        <DockPanel>
+         <CheckBox Name="Include" VerticalAlignment="Center" Margin="0,0,4,0" IsChecked="{Binding Keep,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" Click="KeepClick" ToolTip="勾选后导出此片段"/>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource DurationPlate}" VerticalAlignment="Center" Padding="8,4" Margin="3,0,0,0" CornerRadius="6">
+          <TextBlock Text="{Binding Length,StringFormat={}{0:0.0} 秒}" FontSize="12" Foreground="{DynamicResource DurationText}"/>
+         </Border>
+         <StackPanel Name="ClipDetails">
+          <TextBlock FontSize="14" FontFamily="Consolas" Text="{Binding Range}" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+           <Path Name="Symbol" Fill="{DynamicResource Kept}" Data="{DynamicResource DemoIcon}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+           <TextBlock Name="OriginLabel" Text="{Binding SourceLabel}" Foreground="{DynamicResource Source}" FontSize="12"/>
+           <TextBlock Name="ReasonLabel" Text="{Binding Reason}" Foreground="{DynamicResource Note}" FontSize="12"/>
+          </StackPanel>
+         </StackPanel>
+        </DockPanel>
+        <DataTemplate.Triggers>
+         <Trigger SourceName="Include" Property="IsChecked" Value="False"><Setter TargetName="ClipDetails" Property="Opacity" Value=".68"/></Trigger>
+         <DataTrigger Binding="{Binding Review}" Value="True">
+          <Setter TargetName="Symbol" Property="Fill" Value="{DynamicResource Review}"/>
+          <Setter TargetName="Symbol" Property="Data" Value="M7 0 L14 7 7 14 0 7 Z M6 3 H8 V8 H6 Z M6 9 H8 V11 H6 Z"/>
+          <Setter TargetName="ReasonLabel" Property="Foreground" Value="{DynamicResource ReviewText}"/>
+         </DataTrigger>
+        </DataTemplate.Triggers>
+       </DataTemplate></ListBox.ItemTemplate>
+      </ListBox>
+      <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Name="EmptyState">
+       <StackPanel Width="266">
+        <Border Height="90" Width="220" Margin="0,0,0,19" Background="{DynamicResource Cranes}" CornerRadius="20" Visibility="{DynamicResource SummerOnly}"/>
+        <Canvas Visibility="{DynamicResource InkOnly}" Width="226" Height="108" Margin="0,0,0,20">
+         <Ellipse Width="78" Height="78" Canvas.Left="72" Canvas.Top="12" Fill="#362D2E"/>
+         <Ellipse Width="62" Height="62" Canvas.Left="80" Canvas.Top="20" Fill="#664034"/>
+         <Ellipse Width="46" Height="46" Canvas.Left="88" Canvas.Top="28" Fill="{DynamicResource Sun}"/>
+         <Path Stroke="#75859C" Opacity=".65" Data="M24 41 H57 M43 36 H84 M153 48 H192 M175 43 H205 M49 27 H60 M62 27 H64"/>
+         <Path Fill="#33455B" Data="M12 89 L49 61 57 66 69 52 81 65 91 59 121 81 154 62 164 68 173 60 214 90 Z"/>
+         <Path Fill="#233143" Data="M0 93 L40 78 53 81 75 67 82 71 100 56 126 79 166 70 225 93 144 98 43 96 Z"/>
+         <Path Fill="#0C1520" Data="M12 98 L64 84 90 87 106 75 116 74 140 52 153 58 166 76 182 80 209 94 162 94 136 101 78 101 Z"/>
+         <Path Stroke="#B1C1D2" StrokeThickness="1.5" Data="M140 53 V18"/>
+         <Path Fill="#FF7546" Data="M141 18 C152 11 157 26 177 19 Q169 31 156 28 Q148 25 141 31 Z"/>
+         <Path Stroke="#F9BA87" StrokeThickness="1.1" Data="M111 75 L117 73 140 52 153 58 M92 64 L100 56 108 63"/>
+         <Path Stroke="#53637A" Data="M39 102 H73 M88 106 H135 M161 100 H197 M5 88 H23"/>
+        </Canvas>
+        <TextBlock Name="EmptyHeading" Text="等待导入录屏" TextAlignment="Center" FontWeight="Bold" Foreground="{DynamicResource Headline}" FontSize="16"/>
+        <TextBlock Name="Empty" Margin="0,9,0,0" TextAlignment="Center" Foreground="{DynamicResource Dim}" TextWrapping="Wrap" LineHeight="23" Text="请保留画面左上角的死亡次数、时钟&#10;和 X、Y 坐标，方便识别成功片段。"/>
+       </StackPanel>
+      </Viewbox>
+      <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="2,11,0,0">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Name="Add" Click="AddClick" Padding="10,6" IsEnabled="False"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M9 3 V15 M3 9 H15"/><TextBlock VerticalAlignment="Center" Margin="4,0,0,0" Text="补片段"/></StackPanel></Button>
+        <TextBlock VerticalAlignment="Center" Name="SoundCount" Foreground="{DynamicResource Dim}" Text="勾选要导出的片段" FontSize="12"/>
+       </DockPanel>
+      </Border>
+     </Grid>
+    <DockPanel SizeChanged="FitSettings" Name="Params" Grid.Row="1" Visibility="Collapsed">
+     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Padding="10,9" Click="ResetSettings" ToolTip="恢复所有默认参数"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M3 8 A6.5 6.5 0 1 1 4 13 M2 3 V8 H7"/><TextBlock VerticalAlignment="Center" Margin="5,0,0,0" Text="恢复默认"/></StackPanel></Button>
+      <Button Margin="0,0,7,0" Style="{StaticResource Primary}" Padding="0,10" Click="Apply" ToolTip="重新计算会替换手动调整的片段"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 9 L7 14 16 4"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="应用参数"/></StackPanel></Button>
+     </DockPanel>
+     <TextBlock Name="ParameterHint" DockPanel.Dock="Bottom" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Footnote}" Margin="0,8,0,0" Text="点击分组切换设置，双击数字恢复默认值"/>
+     <UniformGrid Name="Shortcuts" DockPanel.Dock="Top" Columns="3" Visibility="Collapsed" Margin="-3,0,-3,5">
+      <Button x:Name="Short0" Click="ChooseChapter" Background="{DynamicResource Cranes}" Padding="0" Margin="3,0" Height="54" Foreground="{DynamicResource SmallHead}" BorderThickness="1.5" BorderBrush="#465466">
+       <Border Background="{DynamicResource SmallHeadBG}" CornerRadius="5" Padding="8,4"><TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="17" FontWeight="Bold" Text="存档识别"/></Border>
+      </Button>
+      <Button x:Name="Short1" Click="ChooseChapter" Background="{DynamicResource Bridge}" Padding="0" Margin="3,0" Height="54" Foreground="{DynamicResource SmallHead}" BorderThickness="1.5" BorderBrush="#465466">
+       <Border Background="{DynamicResource SmallHeadBG}" CornerRadius="5" Padding="8,4"><TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="17" FontWeight="Bold" Text="片段裁剪"/></Border>
+      </Button>
+      <Button x:Name="Short2" Click="ChooseChapter" Background="{DynamicResource Moon}" Padding="0" Margin="3,0" Height="54" Foreground="{DynamicResource SmallHead}" BorderThickness="1.5" BorderBrush="#465466">
+       <Border Background="{DynamicResource SmallHeadBG}" CornerRadius="5" Padding="8,4"><TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="17" FontWeight="Bold" Text="扫描设置"/></Border>
+      </Button>
+     </UniformGrid>
+     <ScrollViewer Name="ParamScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,1,1">
+       <Button Name="Chapter0" Style="{StaticResource Chapter}" Background="{DynamicResource Cranes}" Click="ChooseChapter" Margin="0,0,0,0" AutomationProperties.Name="存档识别">
+       <StackPanel Orientation="Horizontal">
+        <Grid VerticalAlignment="Center" Width="23" Height="27" Margin="0,0,10,0">
+         <Border Background="{DynamicResource IndexBg}" CornerRadius="3" BorderBrush="{DynamicResource IndexLine}" BorderThickness="1"/>
+         <local:Inlay Kind="Bookmark" Visibility="{DynamicResource SummerOnly}"/>
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontWeight="Bold" FontSize="14" TextAlignment="Center" VerticalAlignment="Center" Text="{DynamicResource Index0}"/>
+        </Grid>
+        <StackPanel VerticalAlignment="Center">
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="{DynamicResource ChapterFontSize}" FontWeight="Bold">存档识别</TextBlock>
+         <TextBlock Name="Summary0" Foreground="{DynamicResource Summary}" FontSize="11" Margin="1,3,0,0"/>
+        </StackPanel>
+       </StackPanel>
+      </Button>
+      <Border Name="Sheet0" ClipToBounds="True" Visibility="Collapsed" Padding="12,9,12,12" Background="{DynamicResource Sheet}" BorderThickness="1,0,1,1" BorderBrush="{DynamicResource SheetBorder}" CornerRadius="0,0,4,4" Margin="1,0,1,0">
+       <Grid>
+       <local:Inlay Kind="Sheet" Visibility="{DynamicResource SummerOnly}" Margin="-12,-9,-12,-12"/>
+       <StackPanel VerticalAlignment="Top">
+        <CheckBox Name="Audio" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="只影响剪辑判断，成片声音可在「声音与配乐」中设置。" AutomationProperties.Name="匹配存档音效">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M2 8 V10 M5.5 5 V13 M9 1 V17 M12.5 4 V14 M16 7 V11"/><TextBlock Text="匹配存档音效" Margin="6,0,0,0"/></StackPanel>
+       </CheckBox>
+        <StackPanel Name="SoundTools">
+         <DockPanel Margin="0,5,0,1">
+          <Button DockPanel.Dock="Right" Name="UseBuiltIn" Click="ResetSound" Padding="9,4" Margin="5,0,0,0" Visibility="Collapsed">用内置</Button>
+          <Button Click="ChooseSound" Padding="8,5" Background="{DynamicResource SampleBg}" BorderBrush="{DynamicResource SampleEdge}" ToolTip="选择独立的存档音效文件">
+           <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="更换  ›" Foreground="{DynamicResource SampleAction}" Margin="12,0,0,0"/>
+            <TextBlock Name="EffectName" Text="内置存档音" MaxWidth="145" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SampleText}"/>
+           </DockPanel>
+          </Button>
+         </DockPanel>
+         <StackPanel Margin="0,7,0,1" ToolTip="音柱示意匹配分数，青色一侧达到阈值。&#10;拖动刻度或按加减键微调，双击数字可恢复默认值。">
+        <DockPanel>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Orientation="Horizontal">
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Score}" Content="−" Click="NudgeDown" ToolTip="减小音效匹配阈值"/>
+           <TextBlock Name="ScoreVal" Foreground="{DynamicResource ReadoutText}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" MinWidth="58" VerticalAlignment="Center" Tag="{Binding ElementName=Score}" MouseLeftButtonDown="ResetValue" Cursor="Hand" ToolTip="双击恢复默认值 75%"/>
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Score}" Content="+" Click="NudgeUp" ToolTip="增大音效匹配阈值"/>
+          </StackPanel>
+         </Border>
+         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="音效匹配阈值"/>
+        </DockPanel>
+        <Slider Name="Score" Tag="Score" AutomationProperties.Name="音效匹配阈值" Style="{StaticResource Scale}" Minimum="62" Maximum="98" Value="75" TickFrequency="1" SmallChange="1" LargeChange="5" ValueChanged="SliderChange"/>
+        <DockPanel LastChildFill="False" TextBlock.Foreground="{DynamicResource ScaleNote}" TextBlock.FontSize="11">
+         <TextBlock Text="宽松 · 减少漏识别"/><TextBlock Text="严格 · 减少误报" DockPanel.Dock="Right"/>
+        </DockPanel>
+       </StackPanel>
+        </StackPanel>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <CheckBox Name="Coords" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="音效漏识别时，通过复活坐标变化寻找遗漏的存档。" AutomationProperties.Name="用复活坐标补充存档">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M9 2 A7 7 0 1 1 8.99 2 M9 0 V5 M9 13 V18 M0 9 H5 M13 9 H18 M8 9 H10"/><TextBlock Text="用复活坐标补充存档" Margin="6,0,0,0"/></StackPanel>
+       </CheckBox>
+        <StackPanel Margin="0,7,0,1" ToolTip="以游戏坐标为单位，高亮范围内的临近位置更容易被视为同一个存档。&#10;拖动刻度或按加减键微调，双击数字可恢复默认值。">
+        <DockPanel>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Orientation="Horizontal">
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Radius}" Content="−" Click="NudgeDown" ToolTip="减小同点判定距离"/>
+           <TextBlock Name="RadVal" Foreground="{DynamicResource ReadoutText}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" MinWidth="58" VerticalAlignment="Center" Tag="{Binding ElementName=Radius}" MouseLeftButtonDown="ResetValue" Cursor="Hand" ToolTip="双击恢复默认值 0.72"/>
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Radius}" Content="+" Click="NudgeUp" ToolTip="增大同点判定距离"/>
+          </StackPanel>
+         </Border>
+         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="同点判定距离"/>
+        </DockPanel>
+        <Slider Name="Radius" Tag="Radius" AutomationProperties.Name="同点判定距离" Style="{StaticResource Scale}" Minimum="0.1" Maximum="2" Value="0.72" TickFrequency="0.02" SmallChange="0.02" LargeChange="0.1" ValueChanged="SliderChange"/>
+        <DockPanel LastChildFill="False" TextBlock.Foreground="{DynamicResource ScaleNote}" TextBlock.FontSize="11">
+         <TextBlock Text="分开临近点"/><TextBlock Text="合并更多重复点" DockPanel.Dock="Right"/>
+        </DockPanel>
+       </StackPanel>
+       </StackPanel>
+       </Grid>
+      </Border>
+       <Button Name="Chapter1" Style="{StaticResource Chapter}" Background="{DynamicResource Bridge}" Click="ChooseChapter" Margin="0,10,0,0" AutomationProperties.Name="片段裁剪">
+       <StackPanel Orientation="Horizontal">
+        <Grid VerticalAlignment="Center" Width="23" Height="27" Margin="0,0,10,0">
+         <Border Background="{DynamicResource IndexBg}" CornerRadius="3" BorderBrush="{DynamicResource IndexLine}" BorderThickness="1"/>
+         <local:Inlay Kind="Bookmark" Visibility="{DynamicResource SummerOnly}"/>
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontWeight="Bold" FontSize="14" TextAlignment="Center" VerticalAlignment="Center" Text="{DynamicResource Index1}"/>
+        </Grid>
+        <StackPanel VerticalAlignment="Center">
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="{DynamicResource ChapterFontSize}" FontWeight="Bold">片段裁剪</TextBlock>
+         <TextBlock Name="Summary1" Foreground="{DynamicResource Summary}" FontSize="11" Margin="1,3,0,0"/>
+        </StackPanel>
+       </StackPanel>
+      </Button>
+      <Border Name="Sheet1" ClipToBounds="True" Visibility="Collapsed" Padding="12,9,12,12" Background="{DynamicResource Sheet}" BorderThickness="1,0,1,1" BorderBrush="{DynamicResource SheetBorder}" CornerRadius="0,0,4,4" Margin="1,0,1,0">
+       <Grid>
+       <local:Inlay Kind="Sheet" Visibility="{DynamicResource SummerOnly}" Margin="-12,-9,-12,-12"/>
+       <StackPanel VerticalAlignment="Top">
+        <StackPanel Margin="0,7,0,1" ToolTip="高亮区域示意存档后额外保留的时间。遇到下一次死亡时可能提前结束。&#10;拖动刻度或按加减键微调，双击数字可恢复默认值。">
+        <DockPanel>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Orientation="Horizontal">
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Pad}" Content="−" Click="NudgeDown" ToolTip="减小存档后保留"/>
+           <TextBlock Name="PadVal" Foreground="{DynamicResource ReadoutText}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" MinWidth="58" VerticalAlignment="Center" Tag="{Binding ElementName=Pad}" MouseLeftButtonDown="ResetValue" Cursor="Hand" ToolTip="双击恢复默认值 0.23 秒"/>
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Pad}" Content="+" Click="NudgeUp" ToolTip="增大存档后保留"/>
+          </StackPanel>
+         </Border>
+         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="存档后保留"/>
+        </DockPanel>
+        <Slider Name="Pad" Tag="Pad" AutomationProperties.Name="存档后保留" Style="{StaticResource Scale}" Minimum="0" Maximum="1.5" Value="0.23" TickFrequency="0.01" SmallChange="0.01" LargeChange="0.05" ValueChanged="SliderChange"/>
+        <DockPanel LastChildFill="False" TextBlock.Foreground="{DynamicResource ScaleNote}" TextBlock.FontSize="11">
+         <TextBlock Text="紧贴存档"/><TextBlock Text="多留存档反馈" DockPanel.Dock="Right"/>
+        </DockPanel>
+       </StackPanel>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <StackPanel Margin="0,7,0,1" ToolTip="小块从短到长排列，短于阈值的片段会被过滤。&#10;拖动刻度或按加减键微调，双击数字可恢复默认值。">
+        <DockPanel>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Orientation="Horizontal">
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Minimum}" Content="−" Click="NudgeDown" ToolTip="减小最短片段"/>
+           <TextBlock Name="MinVal" Foreground="{DynamicResource ReadoutText}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" MinWidth="58" VerticalAlignment="Center" Tag="{Binding ElementName=Minimum}" MouseLeftButtonDown="ResetValue" Cursor="Hand" ToolTip="双击恢复默认值 0.65 秒"/>
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=Minimum}" Content="+" Click="NudgeUp" ToolTip="增大最短片段"/>
+          </StackPanel>
+         </Border>
+         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="最短片段"/>
+        </DockPanel>
+        <Slider Name="Minimum" Tag="Minimum" AutomationProperties.Name="最短片段" Style="{StaticResource Scale}" Minimum="0.3" Maximum="4" Value="0.65" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.25" ValueChanged="SliderChange"/>
+        <DockPanel LastChildFill="False" TextBlock.Foreground="{DynamicResource ScaleNote}" TextBlock.FontSize="11">
+         <TextBlock Text="保留短跳"/><TextBlock Text="滤掉更多碎片" DockPanel.Dock="Right"/>
+        </DockPanel>
+       </StackPanel>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <CheckBox Name="Tail" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="末轮未必通关，请预览确认。" AutomationProperties.Name="保留最后一次尝试">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M3 17 V2 M3 3 Q7 0 10 3 T17 3 V11 Q14 13 10 11 T3 11"/><TextBlock Text="保留最后一次尝试" Margin="6,0,0,0"/></StackPanel>
+       </CheckBox>
+        <TextBlock FontSize="12" Foreground="{DynamicResource Dim}" Margin="0,6,0,0" TextWrapping="Wrap" Text="合剪时仅最后一份录屏的末轮会默认勾选。"/>
+       </StackPanel>
+       </Grid>
+      </Border>
+       <Button Name="Chapter2" Style="{StaticResource Chapter}" Background="{DynamicResource Moon}" Click="ChooseChapter" Margin="0,10,0,0" AutomationProperties.Name="扫描设置">
+       <StackPanel Orientation="Horizontal">
+        <Grid VerticalAlignment="Center" Width="23" Height="27" Margin="0,0,10,0">
+         <Border Background="{DynamicResource IndexBg}" CornerRadius="3" BorderBrush="{DynamicResource IndexLine}" BorderThickness="1"/>
+         <local:Inlay Kind="Bookmark" Visibility="{DynamicResource SummerOnly}"/>
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontWeight="Bold" FontSize="14" TextAlignment="Center" VerticalAlignment="Center" Text="{DynamicResource Index2}"/>
+        </Grid>
+        <StackPanel VerticalAlignment="Center">
+         <TextBlock FontFamily="{DynamicResource DisplayFont}" FontSize="{DynamicResource ChapterFontSize}" FontWeight="Bold">扫描设置</TextBlock>
+         <TextBlock Name="Summary2" Foreground="{DynamicResource Summary}" FontSize="11" Margin="1,3,0,0"/>
+        </StackPanel>
+       </StackPanel>
+      </Button>
+      <Border Name="Sheet2" ClipToBounds="True" Visibility="Collapsed" Padding="12,9,12,12" Background="{DynamicResource Sheet}" BorderThickness="1,0,1,1" BorderBrush="{DynamicResource SheetBorder}" CornerRadius="0,0,4,4" Margin="1,0,1,0">
+       <Grid>
+       <local:Inlay Kind="Sheet" Visibility="{DynamicResource SummerOnly}" Margin="-12,-9,-12,-12"/>
+       <StackPanel VerticalAlignment="Top">
+        <CheckBox Name="Fast" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="关闭后完整解码。" AutomationProperties.Name="快速模式">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M10 1 L3 10 H8 L7 17 16 7 H10 Z"/><TextBlock Text="快速模式" Margin="6,0,0,0"/></StackPanel>
+       </CheckBox>
+        <TextBlock FontSize="12" Foreground="{DynamicResource Dim}" Margin="0,5,0,0" Text="短跳密集或切点偏移时，可关闭以精确扫描。"/>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <CheckBox Name="Cache" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="仅缓存数字和音效匹配结果。" AutomationProperties.Name="复用缓存">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M2 5 A7 3 0 1 0 16 5 A7 3 0 1 0 2 5 V14 A7 3 0 0 0 16 14 V5 M2 9 A7 3 0 0 0 16 9"/><TextBlock Text="复用缓存" Margin="6,0,0,0"/></StackPanel>
+       </CheckBox>
+        <TextBlock FontSize="12" Foreground="{DynamicResource Dim}" Margin="0,5,0,0" Text="关闭后再应用参数，可强制重新识别。"/>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <TextBlock Text="游戏布局" FontWeight="SemiBold" Margin="0,5,0,8"/>
+        <DockPanel>
+         <Border DockPanel.Dock="Left" Background="#0A131C" BorderBrush="#637990" BorderThickness="1" CornerRadius="5" Width="74" Height="44" Margin="0,0,12,0">
+          <Border Name="ScanFrame" Background="#284453" Margin="3" CornerRadius="2">
+           <Grid>
+            <Path VerticalAlignment="Top" HorizontalAlignment="Left" Margin="3,3" Stroke="#FFD0A1" StrokeThickness="1.4" Data="M0 6 V0 H6 M3 3 H12 M3 6 H10"/>
+            <Path Stroke="#6EACAC" StrokeThickness="1" Fill="#19313D" Stretch="Fill" Data="M0 9 L10 4 14 7 24 0 37 10 44 5 54 9 V12 H0 Z" Height="16" VerticalAlignment="Bottom"/>
+           </Grid>
+          </Border>
+         </Border>
+         <ComboBox Name="LayoutMode" Height="36" SelectionChanged="LayoutChanged" SelectedIndex="0" Padding="6"><ComboBoxItem>自动定位</ComboBoxItem><ComboBoxItem>左上角 · 按高度缩放</ComboBoxItem><ComboBoxItem>居中 16:10 · 两侧黑边</ComboBoxItem><ComboBoxItem>左上角 · 按宽度缩放</ComboBoxItem></ComboBox>
+        </DockPanel>
+        <TextBlock Name="LayoutTip" Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="20" FontSize="12" Foreground="{DynamicResource Dim}"/>
+       </StackPanel>
+       </Grid>
+      </Border>
+      </StackPanel>
+     </ScrollViewer>
+    </DockPanel>
+    </Grid>
+   </Border>
+   <local:Inlay Grid.Column="2"/>
+  </Grid>
+  <Grid Grid.Row="2" Margin="24,12,22,13">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Grid VerticalAlignment="Center" Margin="0,0,26,0">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Ellipse Width="8" Height="8" Fill="{DynamicResource Ready}" Name="Signal" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,6,0"/>
+    <StackPanel Grid.Column="1">
+     <TextBox Name="Status" Text="准备就绪　·　仅在本机处理，原录屏不会被修改" Background="Transparent" Foreground="{DynamicResource State}" BorderThickness="0" Padding="0,2"
+              IsReadOnly="True" IsUndoEnabled="False" AcceptsReturn="True" TextWrapping="Wrap"
+              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" MaxHeight="126"
+              SelectionBrush="#B46A44" AutomationProperties.Name="处理状态" ToolTip="可选中文字复制，按 Ctrl+A 全选"/>
+     <ProgressBar Name="Bar" ValueChanged="PlaceFlag" Maximum="1" Height="4" Margin="2,6,0,0" Visibility="Collapsed"/>
+    </StackPanel>
+   </Grid>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+    <StackPanel VerticalAlignment="Center" Margin="0,0,21,0">
+     <CheckBox Name="Auto" Style="{StaticResource Switch}" FontSize="12" Width="145" IsChecked="True" Content="导入后自动导出" Click="ChangeAutomatic"/>
+     <Button Name="FormatButton" Width="145" Style="{StaticResource Ghost}" FontSize="12" Margin="0,2,0,0" Padding="0,4" Click="ShowPreferences"><DockPanel Width="143"><TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="4,0,4,0" Foreground="{DynamicResource TabSelected}" Text="&#xE70F;"/><TextBlock Name="FormatText" Text="1080p  ·  原帧率"/></DockPanel></Button>
+    </StackPanel>
+    <Button Name="SoundButton" Margin="0,0,9,0" Click="ShowPreferences" Padding="11,12" ToolTip="声音与配乐"><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="16" Text="&#xE8D6;"/><TextBlock Name="AudioModeLabel" Text="原声" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></Button>
+    <Button Name="Folder" Margin="0,0,10,0" IsEnabled="False" Click="OpenFolder" Padding="14,12"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M1 5 Q1 3 3 3 H7 L9 5 H15 Q17 5 17 7 V13 Q17 15 15 15 H3 Q1 15 1 13 Z M1 8 H17"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="打开目录"/></StackPanel></Button>
+    <Button Name="Export" Style="{StaticResource Primary}" FontSize="14" Padding="21,12" Click="Save" IsEnabled="False"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M9 1 V11 M5 5 L9 1 13 5 M2 10 V15 H16 V10"/><TextBlock VerticalAlignment="Center" Margin="7,0,0,0" Text="导出 MP4"/></StackPanel></Button>
+    <Button Name="Cancel" Foreground="White" Background="#703643" Padding="22,12" Visibility="Collapsed" Click="StopTask">取消任务</Button>
+   </StackPanel>
+  </Grid>
+  <Canvas Grid.RowSpan="3" Panel.ZIndex="100" IsHitTestVisible="False" ClipToBounds="True">
+   <Image Width="{Binding ActualWidth,ElementName=Shell}" Height="{Binding ActualHeight,ElementName=Shell}" Name="Transition" Visibility="Collapsed" Stretch="Fill"/>
+  </Canvas>
+ </Grid>
+</Window>

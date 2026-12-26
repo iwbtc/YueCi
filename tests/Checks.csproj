@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>SpikeCut</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../windows/Planner.cs;../windows/Reader.cs;../windows/EffectFinder.cs;../windows/Sound.cs;../windows/ExportPreferences.cs;../windows/Media.cs;../windows/Remix.cs;../windows/PreviewPool.cs;../windows/ScanCache.cs;../windows/Scanner.cs" />
+    <EmbeddedResource Include="../windows/model.bin;../windows/sound.bin;../windows/features.bin">
+      <LogicalName>SpikeCut.%(FileName)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>
