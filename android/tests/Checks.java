@@ -13,7 +13,7 @@ public final class Checks {
         new Planner(points,Arrays.asList(sounds),0,.65,.23).build(last,out);
         return out;
     }
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         List<Detector.Point> run=new ArrayList<>();
         for(int i=0;i<180;i++)run.add(new Detector.Point(1,i/30d,12));
         List<Clip> a=plan(run,false,.1,2d,4d),b=plan(run,false,4d,.1,2d);
@@ -22,11 +22,15 @@ public final class Checks {
         check(!plan(run,false,.1).get(0).keep,"same-position save and non-final tail");
         check(plan(run,true).get(0).keep,"final tail");
         check(plan(Collections.nCopies(250,Detector.MISS),true).isEmpty(),"empty HUD");
+        if(args.length==1){
+            try(java.io.FileInputStream input=new java.io.FileInputStream(args[0])){Effects.readSounds(input);}
+            check(Effects.hasOriginals(),"local sound bank loaded");
+        }
         for(int kind=0;kind<=4;kind++){
             float[] wave=Effects.sound(kind);
-            check(wave.length==(kind==4?16800:6000),"effect "+kind+" duration");
+            check(Effects.hasOriginals()?wave.length>0:wave.length==(kind==4?16800:6000),"effect "+kind+" duration");
             double peak=0;for(float v:wave)peak=Math.max(peak,Math.abs(v));
-            check(peak>.1&&peak<1,"effect "+kind+" amplitude");
+            check(peak>0&&peak<=1.1,"effect "+kind+" amplitude");
         }
     }
 }

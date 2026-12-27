@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     }
     String stamp(double t){return String.format(Locale.ROOT,"%02d:%02d.%d",Math.round(t*10)/600,Math.round(t*10)/10%60,Math.round(t*10)%10);}
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);root=box(false);root.setBackgroundColor(BG);root.setPadding(dp(18),dp(12),dp(18),dp(12));
+        super.onCreate(state);Effects.init(this);root=box(false);root.setBackgroundColor(BG);root.setPadding(dp(18),dp(12),dp(18),dp(12));
         if(Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v,in)->{
@@ -325,7 +325,17 @@ public final class MainActivity extends Activity {
     void demo(boolean isSave,int volume){
         stopDemo();
         if(volume==0){Toast.makeText(this,"这项音量为零",Toast.LENGTH_SHORT).show();return;}
-        float[] wave=Effects.sound(isSave?4:0);
+        float[] wave=Effects.sound(isSave?Effects.SAVE:0);
+        if(!isSave&&Effects.hasOriginals()){
+            int gap=14400,length=gap*(Effects.SAVE-1);
+            for(int k=0;k<Effects.SAVE;k++)length+=Effects.sound(k).length;
+            wave=new float[length];
+            int at=0;
+            for(int k=0;k<Effects.SAVE;k++){
+                float[] part=Effects.sound(k);
+                System.arraycopy(part,0,wave,at,part.length);at+=part.length+gap;
+            }
+        }
         short[] pcm=new short[wave.length];
         for(int i=0;i<pcm.length;i++)pcm[i]=(short)(wave[i]*32767*volume*.01);
         try{
@@ -362,7 +372,7 @@ public final class MainActivity extends Activity {
         }
         add(panel,modes,-1,-2,0,0);
         LinearLayout mix=box(false);add(panel,mix,-1,-2,0,6);
-        add(mix,label("移除录屏原声和人声，按动作重放音效。配乐会跨片段连续播放。",13,DIM,false),-1,-2,0,0);
+        add(mix,label(Effects.hasOriginals()?"移除录屏原声和人声，按动作重放游戏原版音效。跳跃试听依次播放普通跳、IW 跳、二段跳和蹬墙跳。":"移除录屏原声和人声，按动作重放音效。配乐会跨片段连续播放。",13,DIM,false),-1,-2,0,0);
         LinearLayout pick=box(true);add(mix,pick,-1,46,0,12);
         songPick=button(musicName(music),false,v->{
             Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE);

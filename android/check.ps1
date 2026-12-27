@@ -9,3 +9,8 @@ $files = (Get-ChildItem "$PSScriptRoot/src" -Recurse -Filter "*.java").FullName
 if ($LASTEXITCODE) { throw "Java compilation failed" }
 & java -cp "$classes;$jar" cn.yueci.editor.Checks
 if ($LASTEXITCODE) { throw "Android checks failed" }
+$bank = Join-Path $PSScriptRoot '../private/sounds.bin'
+if (Test-Path -LiteralPath $bank) {
+    & java -cp "$classes;$jar" cn.yueci.editor.Checks $bank
+    if ($LASTEXITCODE) { throw "Android local sound checks failed" }
+}

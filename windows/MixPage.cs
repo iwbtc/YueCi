@@ -15,7 +15,7 @@ public partial class PreferencesWindow
     {
         MixControls.Visibility=p.Remix?Visibility.Visible:Visibility.Collapsed;
         RemixIntro.Visibility=p.Remix?Visibility.Collapsed:Visibility.Visible;
-        ModeHint.Text=p.Remix?"移除录屏原声（含人声），按动作时间重放内置音效。配乐贯穿整条时间线。":
+        ModeHint.Text=p.Remix?(EffectFinder.HasOriginals?"移除录屏原声（含人声），按动作重放游戏原版跳跃和存档音效。配乐贯穿整条时间线。":"移除录屏原声（含人声），按动作时间重放内置音效。配乐贯穿整条时间线。"):
             p.Audio?"原录屏的声音和画面一起剪切。":"成片不包含音轨，不影响存档识别。";
         bool has=song.Length>0;
         TrackTitle.Text=has?Path.GetFileName(song):"未选择配乐  ·  仅重放音效";

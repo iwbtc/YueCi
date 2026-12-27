@@ -31,9 +31,27 @@ internal static class EffectFinder
         }
     }
     sealed record SampleSound(float[] Pcm,C[] Mask,float Threshold);
+    static readonly float[][]? originals=ReadOriginals();
+    internal static bool HasOriginals=>originals!=null;
+    static float[][]? ReadOriginals()
+    {
+        using var stream=typeof(EffectFinder).Assembly.GetManifestResourceStream("SpikeCut.sounds.bin");
+        if(stream==null)return null;
+        using var r=new BinaryReader(stream);
+        if(!r.ReadBytes(4).AsSpan().SequenceEqual("YCS1"u8))throw new InvalidDataException("音效包格式错误");
+        float[][] sounds=new float[Save+1][];
+        for(int i=0;i<sounds.Length;i++){
+            int n=r.ReadInt32();
+            if(n<1||n>480000)throw new InvalidDataException("音效长度无效");
+            var wave=sounds[i]=new float[n];
+            stream.ReadExactly(MemoryMarshal.AsBytes(wave.AsSpan()));
+            if(!wave.All(float.IsFinite))throw new InvalidDataException("音效数据错误");
+        }
+        return sounds;
+    }
     static readonly SampleSound[] bank=Load();
     internal static float[] Playback(int kind)=>bank[kind].Pcm;
-    // Original synthesized effects. The detector contains no playback samples.
+    // Portable fallback for builds made without the local WAV pack.
     static float[] Chirp(int kind)
     {
         bool save=kind==Save;
@@ -61,7 +79,7 @@ internal static class EffectFinder
                 if(i>0&&i<Hop){mask[N-i]=new(mask[i].R,-mask[i].I);sum+=w;}
             }
             for(int i=0;i<N;i++)mask[i]=new(mask[i].R/sum,mask[i].I/sum);
-            result.Add(new(Chirp(result.Count),mask,threshold));
+            result.Add(new(originals?[result.Count]??Chirp(result.Count),mask,threshold));
         }
         return result.ToArray();
     }

@@ -2,7 +2,9 @@
 
 从跳刺录屏里留下成功的几次尝试。越刺读取左上角的死亡计数和 X、Y 坐标，再用存档音和复活位置寻找切点。录屏在本机处理，导出时另存为 MP4。
 
-[**下载 Windows 版**](https://github.com/iwbtc/YueCi/releases/download/v2.1.0/YueCi-2.1.0-Windows-x64.zip)　·　[**下载 Android 版**](https://github.com/iwbtc/YueCi/releases/download/android-v1.1.0/YueCi-1.1.0-Android.apk)　·　[所有版本和校验值](https://github.com/iwbtc/YueCi/releases)
+[**下载 Windows 2.1.1**](https://github.com/iwbtc/YueCi/releases/download/v2.1.1/YueCi-2.1.1-Windows-x64.zip)　·　[**下载 Android 1.1.1**](https://github.com/iwbtc/YueCi/releases/download/v2.1.1/YueCi-1.1.1-Android.apk)　·　[所有版本和校验值](https://github.com/iwbtc/YueCi/releases)
+
+两个安装包都已内置游戏原版音效。在「声音与配乐」中选择「重配音」，即可按识别结果播放普通跳、IW 跳跃、二段跳、蹬墙跳和存档音。背景音乐可自行添加。
 
 <p align="center"><img src="docs/windows.png" width="74%" alt="越刺 Windows 国风主题"> <img src="docs/android.png" width="23%" alt="越刺 Android 导入页"></p>
 
@@ -13,7 +15,7 @@
 3. 等待分析，预览保留片段。检查重复存档、结尾和切换窗口的位置。Windows 默认自动导出，要先调整请在导入前关闭「导入后自动导出」。
 4. 确认勾选后导出。Windows 默认存到第一份录屏旁，可在设置中修改。Android 保存到相册的 `Movies/越刺`。
 
-| | Windows 2.1 | Android 1.1 |
+| | Windows 2.1.1 | Android 1.1.1 |
 |---|---|---|
 | 安装 | Windows 10/11 x64，完整解压后打开 `YueCi.exe` | Android 10 及以上，安装签名 APK |
 | 剪辑 | 多段合剪、手动微调切点、缓存、可调识别参数 | 多选和追加、切点微调、单段预览和连播、带声音的成片预览 |
@@ -33,7 +35,7 @@
 
 在 Windows 底栏进入「声音与配乐」，选择「重配音」。可添加自己的本地音乐，分别调整配乐、跳跃与存档音量。点「保存并预览画面」检查整条时间线，也可在主界面点「重配连播」。音效标记可用于回听切点附近的声音。
 
-重配音会移除原音轨，包括人声。程序按识别到的时间播放合成音效，音乐跨片段连续播放。公开版不包含游戏音频或音乐。使用原声模式可保留录屏原有的音效。自定义存档识别样本仅影响识别。
+重配音会移除录屏的原音轨，包括人声。配乐跨片段连续播放。选择「原声」可保留录屏原有的声音。自定义存档识别样本仅影响识别。
 
 ## 适用范围
 
@@ -41,6 +43,14 @@
 - Windows 可更换识别布局，或关闭快速模式后重扫。两端按每秒 30 个时间点识别画面，使用相同的死亡计数纠错、存档和复活判断规则。解码、缩放和采样不同，切点可能略有差别。
 - Android 需要支持读取 YUV 画面和 H.264 编码的系统编解码器。请先把带旋转标记的素材转为横屏。原声合剪需要相同规格的 AAC，有兼容问题时可选静音。当前没有 iOS 安装包。
 - 发布前用 Windows x64 和 Android 15 模拟器测试。真机兼容性仍需验证。
+
+## 从源码构建时配置音效
+
+直接下载发布页的安装包即可使用原版音效。源码仓库不单独收录游戏音频。未准备音效包时，从源码构建的版本使用合成音效。
+
+两个平台的源码支持在本地构建时换入自己的 WAV 音效。准备好 `Jump.wav`、`IW_Jump.wav`、`IW_Jump2.wav`、`IW_WallJump.wav` 和双声道 `Save.wav`。用 PowerShell 7 运行 `./prepare-sounds.ps1 -WavFolder 'D:/sounds' -FFmpeg 'D:/tools/ffmpeg/bin/ffmpeg.exe'`，然后重新构建即可。音效会以 48 kHz 单声道保存，匹配规则不变。
+
+`private/sounds.bin` 不参加 Git 版本控制，但会嵌入本地生成的 EXE 和 APK。分发前请确认拥有相应许可。需要恢复合成音效时，将这个文件移出项目后重新构建。
 
 ## 从源码构建
 

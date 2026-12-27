@@ -14,7 +14,31 @@ final class Effects {
         final float score;
         Cue(long f,int k,float s){frame=f;kind=k;score=s;}
     }
+    private static volatile float[][] originals;
+    static boolean hasOriginals(){return originals!=null;}
+    static void init(Context context){
+        if(hasOriginals())return;
+        try(InputStream input=context.getAssets().open("sounds.bin")){
+            readSounds(input);
+        }catch(FileNotFoundException e){
+            // The public build can run without local WAV files.
+        }catch(IOException e){throw new IllegalStateException("音效包无法读取，请重新安装",e);}
+    }
+    static void readSounds(InputStream input)throws IOException{
+        DataInputStream in=new DataInputStream(new BufferedInputStream(input));
+        if(in.readInt()!=0x59435331)throw new IOException("音效包格式错误");
+        float[][] sounds=new float[SAVE+1][];
+        for(int i=0;i<sounds.length;i++){
+            int n=Integer.reverseBytes(in.readInt());
+            if(n<1||n>480000)throw new IOException("音效长度无效");
+            byte[] data=new byte[n*4];in.readFully(data);
+            java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(sounds[i]=new float[n]);
+            for(float v:sounds[i])if(!Float.isFinite(v))throw new IOException("音效数据错误");
+        }
+        originals=sounds;
+    }
     static float[] sound(int kind){
+        if(originals!=null)return originals[kind];
         boolean save=kind==SAVE;
         float[] pcm=new float[save?16800:6000];
         double phase=0;
