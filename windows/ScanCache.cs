@@ -19,14 +19,18 @@ static class ScanCache
             s.Position = offset; s.ReadExactly(sample); w.Write(sample);
         }
     }
-    public static string? Key(Movie m, string kind, string? effect = null)
+    public static string? Key(Movie m, string kind, SaveSample? effect = null)
     {
         try
         {
             using var buf = new MemoryStream();
             using var w = new BinaryWriter(buf, Encoding.UTF8, true);
             w.Write(Version); w.Write(kind); Identity(w, m.File);
-            if (effect != null) Identity(w, effect);
+            if (effect != null)
+            {
+                w.Write("save-template-v1");
+                w.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(effect.Shape.AsSpan()));
+            }
             return Path.Combine(Root, Convert.ToHexString(SHA256.HashData(buf.ToArray())) + ".scn");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }

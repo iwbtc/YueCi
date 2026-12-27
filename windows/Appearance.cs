@@ -17,10 +17,13 @@ public partial class MainWindow
     }
     void FitTitle()
     {
-        bool narrow=Shell.ActualWidth<1210;
-        VersionText.Visibility=Subtitle.Visibility=SubtitleLine.Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
-        SettingsLabel.Visibility=Shell.ActualWidth<1030?Visibility.Collapsed:Visibility.Visible;
-        HelpLabel.Visibility=Shell.ActualWidth<1110?Visibility.Collapsed:Visibility.Visible;
+        var room=Shell.ActualWidth+(InLive?195:movies.Length>1?-60:0);
+        VersionText.Visibility=room<1330?Visibility.Collapsed:Visibility.Visible;
+        Subtitle.Visibility=SubtitleLine.Visibility=room<1250?Visibility.Collapsed:Visibility.Visible;
+        SettingsLabel.Visibility=room<1070?Visibility.Collapsed:Visibility.Visible;
+        HelpLabel.Visibility=room<1140?Visibility.Collapsed:Visibility.Visible;
+        BatchLabel.Visibility=room<1050?Visibility.Collapsed:Visibility.Visible;
+        MotionText.Visibility=room<990?Visibility.Collapsed:Visibility.Visible;
     }
     void SwitchTo(Skin skin)
     {
@@ -37,7 +40,7 @@ public partial class MainWindow
             frame.Freeze();
             Transition.Source=frame;
             Transition.Clip=null;
-            if(video!=null && !Welcome.IsVisible)
+            if(video!=null && !Welcome.IsVisible && !InLive)
             {
                 var bounds=new Rect(Stage.TranslatePoint(new Point(),Shell),Stage.RenderSize);
                 Transition.Clip=new CombinedGeometry(GeometryCombineMode.Exclude,new RectangleGeometry(new Rect(0,0,width,height)),new RectangleGeometry(bounds));
@@ -62,7 +65,8 @@ public partial class MainWindow
         move.Completed+=(_,_)=>{if(id==revealId) EndTransition();};
         slide.BeginAnimation(TranslateTransform.XProperty,move);
         if(Welcome.IsVisible && !Busy) Motion.Reveal(Poem,0,21,460,95);
-        Motion.Reveal(Params.IsVisible ? Params : Results,0,13,405,240);
+        if(InLive)Motion.Reveal(LiveHost,0,9,350);
+        else Motion.Reveal(Params.IsVisible ? Params : Results,0,13,405,240);
     }
     void EndTransition()
     {

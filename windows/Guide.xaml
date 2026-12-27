@@ -26,13 +26,18 @@
     <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">03　</Run>检查片段</TextBlock>
     <TextBlock Text="点击片段定位，按空格播放或暂停，在「保留片段」页用左右方向键逐帧查看。时间线上高亮色块表示保留，当前选中的片段会单独标色。悬停可查看时间和片段序号。拖动后点「设为起点」或「设为终点」微调，也可以在空白处补片段。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
     <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">04　</Run>调整识别</TextBlock>
-    <TextBlock Text="顶部可切换国风、二次元和极简，自动记住主题。旁边的「动效」开关可切换为静止模式。点选存档识别、片段裁剪或扫描设置。拖动刻度或按加减号微调，双击数字恢复该项默认值。刻度和首页剪辑示例均为示意图。重复存档太多时调大同点判定距离，漏掉短跳时调低最短片段。换存档音时可选一段干净的独立音效，建议至少 0.2 秒。也可关闭音效匹配，用复活坐标判断。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="顶部可切换国风、二次元和极简，自动记住主题。旁边的「动效」开关可切换为静止模式。点选存档识别、片段裁剪或扫描设置。拖动刻度或按加减号微调，双击数字恢复该项默认值。刻度和首页剪辑示例均为示意图。重复存档太多时调大同点判定距离，漏掉短跳时调低最短片段。换存档音时可选一段干净的独立音效，建议至少 0.2 秒。也可关闭音效匹配，用复活坐标判断。剪辑台和实时页共用剪辑参数。修改会自动保存，重启后仍能使用。自定义存档音只用于识别，移动原文件后也可用。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
     <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">05　</Run>扫描速度</TextBlock>
-    <TextBlock Text="快速模式会跳过部分高帧率 H.264 视频的非参考帧。短跳密集或切点不准时，可关闭快速模式。取消复用缓存可强制重扫。缓存只保留识别数字和音效匹配结果。应用参数会重建列表，覆盖手动调整。参数在本次窗口内沿用。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="快速模式和复用缓存只影响导入文件。快速模式会跳过部分高帧率 H.264 视频的非参考帧。短跳密集或切点不准时，可关闭快速模式。取消复用缓存可强制重扫。缓存只保留识别数字和音效匹配结果。在剪辑台点「应用参数」会重建列表，覆盖手动调整。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
     <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">06　</Run>导出成片</TextBlock>
     <TextBlock Text="点「连播」检查勾选的片段。末段默认保留最后一次尝试，请确认是否通关，并检查有无通知等画面。点顶部「设置」或按 Ctrl + 逗号，自定义保存目录、文件名和音画规格。默认导出到第一段录屏旁，重名自动加序号。手动导出仍可临时另选位置。底栏可直接切换自动导出或点击分辨率进入设置。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
     <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">07　</Run>重配音</TextBlock>
     <TextBlock Text="点底栏音符按钮，进入「声音与配乐」。选「重配音」会移除整条录屏原声，包括人声，只重放识别出的跳跃和存档。可选本地音乐连续铺满成片，或留空只听音效。配乐、跳跃、存档音量分别可调。「试听混音」可快速听前 12 秒。「保存并预览画面」可看完整成片，也可在主窗口按空格从当前位置起播，或点「重配连播」从头看。点击时间线上方的圆点或菱形会从音效前约半秒回放。点「返回原片剪辑」继续调整切点。音乐太响、原片静音或关卡替换了音效时可能漏识别。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,18" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock FontWeight="Bold" FontSize="16"><Run FontFamily="Consolas" Foreground="{DynamicResource Accent}">08　</Run>实时剪辑</TextBlock>
+    <TextBlock Text="实时剪辑不会备份完整录像。录制中，超出回看范围且未被选中的片段会自动删除，包括漏识别的通关片段。成片生成成功后会清理剩余缓存。已删除的画面和声音无法恢复。重要挑战请先用其他工具完整录屏，再导入越刺剪辑。Ctrl + F9 只能标记最近 30 秒。" Foreground="{DynamicResource ReviewText}" Margin="0,6,0,4" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="点顶部「实时剪辑」或按 Ctrl + L，选择游戏窗口。点「读取画面」检查目标，在「键位与预览」调整按键猫。保持游戏窗口展开。识别存档音需开启「只录游戏声」。帧率、编码器和回看缓存单独设置。默认 50 帧，非 NVIDIA 电脑可选择 CPU 兼容。实时页可单独设置成片和缓存目录。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,10" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="点击「开始实时剪辑」或按 Ctrl + F8，默认需要在弹窗中确认才会录制。点击「取消」、按 Esc 或关闭弹窗都不会开始录制。可勾选「本次打开越刺期间不再提醒」。重启越刺或更改回看时长后会再次提醒。录制中按 Ctrl + F8 停止。" Foreground="{DynamicResource GuideText}" Margin="0,6,0,10" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="停止后选「带切点继续编辑」可直接微调已保存的成片，声音和按键猫已合入视频。已清理的画面无法恢复。选「返回剪辑台」则保留原有编辑进度。返回后释放录制快捷键。" Foreground="{DynamicResource GuideText}" Margin="0,0,0,18" TextWrapping="Wrap" LineHeight="24"/>
    </StackPanel>
   </ScrollViewer>
  </DockPanel>

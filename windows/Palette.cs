@@ -40,7 +40,8 @@ internal static class Palette
     }
     public static BitmapImage Image(string name) => images.GetOrAdd(name, static key =>
     {
-        using var data=Application.GetResourceStream(new Uri("pack://application:,,,/"+key+".png")).Stream;
+        var assembly=typeof(Palette).Assembly.GetName().Name;
+        using var data=Application.GetResourceStream(new Uri($"pack://application:,,,/{assembly};component/{key}.png")).Stream;
         var pic=new BitmapImage();
         pic.BeginInit();
         pic.CacheOption=BitmapCacheOption.OnLoad;

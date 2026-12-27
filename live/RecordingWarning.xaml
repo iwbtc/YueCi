@@ -1,0 +1,43 @@
+<Window x:Class="SpikeCut.RecordingWarning" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="越刺 · 录制前提醒"
+ Width="500" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+ FontFamily="Microsoft YaHei UI" FontSize="14" Background="{DynamicResource Base}" Foreground="{DynamicResource Text}"
+ FocusManager.FocusedElement="{Binding ElementName=CancelStart}" UseLayoutRounding="True">
+ <DockPanel Background="{DynamicResource Base}">
+  <StackPanel DockPanel.Dock="Bottom" Margin="24,0,24,22">
+   <CheckBox Name="SkipUntilExit" Content="本次打开越刺期间不再提醒" Margin="0,0,0,18" HorizontalAlignment="Left"
+     ToolTip="更改回看时长或重启越刺后，会再次提醒。"/>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+    <Button Name="CancelStart" Content="取消" IsCancel="True" IsDefault="True" Height="42"/>
+    <Button Name="AcceptStart" Grid.Column="2" Content="了解风险，开始录制" Click="Accept" FontWeight="Bold"
+      Background="{DynamicResource Accent}" Foreground="{DynamicResource PrimaryText}"/>
+   </Grid>
+  </StackPanel>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="24,23,24,20">
+    <DockPanel Margin="0,0,0,12">
+     <Path Width="26" Height="24" Stretch="Uniform" Stroke="{DynamicResource ReviewText}" StrokeThickness="2"
+       StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,11,0" VerticalAlignment="Center"
+       Data="M12 2 L23 22 H1 Z M12 9 V14 M12 18 V18.2"/>
+     <TextBlock Text="实时剪辑不会备份完整录像" TextWrapping="Wrap" FontWeight="Bold" FontSize="20"/>
+    </DockPanel>
+    <TextBlock Name="Risk" TextWrapping="Wrap" LineHeight="24" Foreground="{DynamicResource ReviewText}" FontWeight="SemiBold"
+      Text="识别出错时，通关片段也可能被自动删除。已删除的内容无法恢复。"/>
+    <Border Background="{DynamicResource CardFill}" CornerRadius="12" Margin="0,14,0,14" Padding="16,12">
+     <StackPanel>
+      <TextBlock TextWrapping="Wrap" LineHeight="24">
+       <Run Text="录制中" FontWeight="Bold"/><Run Text="　超出"/><Run Name="BufferSeconds" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><Run Text="回看范围的未选片段会自动删除。"/>
+      </TextBlock>
+      <TextBlock TextWrapping="Wrap" LineHeight="24" Margin="0,6,0,0">
+       <Run Text="停录后" FontWeight="Bold"/><Run Text="　成片保存成功后，越刺会清理剩余缓存。"/>
+      </TextBlock>
+     </StackPanel>
+    </Border>
+    <TextBlock Text="重要挑战请用其他工具完整录屏，再导入越刺剪辑。" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Text="Ctrl + F9 只能标记最近 30 秒，不能代替完整备份。" TextWrapping="Wrap" FontSize="13" LineHeight="22"
+      Foreground="{DynamicResource Dim}" Margin="0,4,0,0"/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>

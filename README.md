@@ -2,11 +2,30 @@
 
 从跳刺录屏里留下成功的几次尝试。越刺读取左上角的死亡计数和 X、Y 坐标，再用存档音和复活位置寻找切点。录屏在本机处理，导出时另存为 MP4。
 
-[**下载 Windows 2.1.1**](https://github.com/iwbtc/YueCi/releases/download/v2.1.1/YueCi-2.1.1-Windows-x64.zip)　·　[**下载 Android 1.1.1**](https://github.com/iwbtc/YueCi/releases/download/v2.1.1/YueCi-1.1.1-Android.apk)　·　[所有版本和校验值](https://github.com/iwbtc/YueCi/releases)
+[**下载 Windows 2.3.1 集成版**](https://github.com/iwbtc/YueCi/releases/download/v2.3.1/YueCi-2.3.1-Windows-x64.zip)　·　[**下载 Android 1.1.1**](https://github.com/iwbtc/YueCi/releases/download/v2.1.1/YueCi-1.1.1-Android.apk)　·　[所有版本和校验值](https://github.com/iwbtc/YueCi/releases)
 
-两个安装包都已内置游戏原版音效。在「声音与配乐」中选择「重配音」，即可按识别结果播放普通跳、IW 跳跃、二段跳、蹬墙跳和存档音。背景音乐可自行添加。
+Windows 集成版支持导入视频和实时剪辑。只需录制游戏时，也可以下载 [Windows 独立录制版](https://github.com/iwbtc/YueCi/releases/download/v2.3.1/YueCi-Live-2.3.1-Windows-x64.zip)，完整解压后运行 `YueCiLive.exe`。
+
+各平台发布包均内置游戏原版音效。在「声音与配乐」中选择「重配音」，即可按识别结果播放普通跳、IW 跳跃、二段跳、蹬墙跳和存档音。背景音乐可自行添加。
 
 <p align="center"><img src="docs/windows.png" width="74%" alt="越刺 Windows 国风主题"> <img src="docs/android.png" width="23%" alt="越刺 Android 导入页"></p>
+
+## Windows 2.3.1 实时剪辑与录制提醒
+
+> [!WARNING]
+> **实时剪辑不会备份完整录像。** 超出回看范围的未选片段会被自动删除，包括漏识别的通关片段。成片保存成功后，越刺会清理剩余缓存。已删除的画面和声音无法恢复。
+>
+> 重要挑战请先用其他工具完整录屏，再导入越刺剪辑。Ctrl + F9 只能标记最近 30 秒。
+
+打开集成版 `YueCi.exe`，在首页或顶部选择「实时剪辑」，也可按 Ctrl + L 切换。实时页可读取游戏窗口、选择采集帧率和回看时长、配置按键猫、重配音和成片目录。推荐 Windows 11，默认 NVIDIA 50 FPS，也提供 CPU 兼容模式。
+
+<p align="center"><img src="docs/recording.png" width="65%" alt="实时剪辑页和底部常驻提醒"> <img src="docs/recording-warning.png" width="33%" alt="录制前的风险确认窗口"></p>
+
+剪辑台和实时页共用「剪辑参数」，包括自定义存档音效的识别特征、阈值、坐标判定、裁剪时长、保留末轮和游戏布局。改动自动保存到 `%LOCALAPPDATA%\YueCi\cuts.json`，下次导入或录制时生效。已导入的项目需要在剪辑台点「应用参数」才会重算。录制时要识别存档音，请开启「只录游戏声」。快速模式和识别缓存只影响导入文件。帧率、编码器、回看缓存和按键猫等录制设置单独保存在 `live.json`。
+
+保持游戏窗口展开。点击「开始实时剪辑」或按 Ctrl + F8，默认需要在弹窗中确认才会录制。点击「取消」、按 Esc 或关闭弹窗都不会开始录制。可勾选「本次打开越刺期间不再提醒」。重启越刺或更改回看时长后会再次提醒。录制中按 Ctrl + F8 停止。选择「返回剪辑台」可回到原先的编辑进度，录制快捷键随之释放。
+
+停录后选择「带切点继续编辑」，可直接在原剪辑台微调最近一条 MP4 里的各段。此操作不会再次识别或自动导出。按键猫和声音已经合成，已清理的画面无法找回。详见[实时剪辑说明](live/使用说明.txt)。
 
 ## 开始剪辑
 
@@ -15,10 +34,10 @@
 3. 等待分析，预览保留片段。检查重复存档、结尾和切换窗口的位置。Windows 默认自动导出，要先调整请在导入前关闭「导入后自动导出」。
 4. 确认勾选后导出。Windows 默认存到第一份录屏旁，可在设置中修改。Android 保存到相册的 `Movies/越刺`。
 
-| | Windows 2.1.1 | Android 1.1.1 |
+| | Windows 2.3.1 | Android 1.1.1 |
 |---|---|---|
 | 安装 | Windows 10/11 x64，完整解压后打开 `YueCi.exe` | Android 10 及以上，安装签名 APK |
-| 剪辑 | 多段合剪、手动微调切点、缓存、可调识别参数 | 多选和追加、切点微调、单段预览和连播、带声音的成片预览 |
+| 剪辑 | 实时剪辑、按键猫、多段合剪、手动微调切点、缓存、可调识别参数 | 多选和追加、切点微调、单段预览和连播、带声音的成片预览 |
 | 音频 | 原声、静音、跳跃和存档重配音、用户自选配乐 | 兼容的 AAC 原声、静音、跳跃和存档重配音、用户自选配乐 |
 | 导出 | 原尺寸或 720p 至 2160p，CPU 或可用的 NVIDIA 编码器 | 系统 H.264 编码器，最高 1280 × 800、约 30 帧/秒，省电模式限宽 960 |
 
@@ -61,9 +80,14 @@
 ```powershell
 ./windows/build.ps1 -FFmpegFolder 'D:/tools/ffmpeg'
 dotnet run --project tests -c Release
+dotnet run --project editor-tests -c Release
+# 将 ffmpeg 和 ffprobe 加入 PATH 后可运行录制与合成测试
+dotnet run --project editor-tests -c Release -- --warnings
+dotnet run --project editor-tests -c Release -- --sharing
+dotnet run --project live-tests -c Release
 ```
 
-输出在 `windows/build/YueCi-Windows-x64`。不传参数也能单独构建主程序，运行时需要从程序目录或 PATH 找到 FFmpeg。
+集成版输出在 `windows/build/YueCi-Windows-x64`。用相同的 `-FFmpegFolder` 参数运行 `./live/build.ps1` 可单独构建录制版。不传参数也能单独构建主程序，运行时需要从程序目录或 PATH 找到 FFmpeg。
 
 **Android** 需要 JDK 17，Android SDK Platform 35 和 Build Tools 34 或更高版本。将 JDK 的 bin 加进 PATH，并设置 ANDROID_HOME。构建不依赖 Gradle 和第三方库。
 

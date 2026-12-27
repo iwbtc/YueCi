@@ -1,18 +1,19 @@
 namespace SpikeCut;
 static partial class Media
 {
+    internal static (int X,int Y,double Zoom) ResolveLayout(Movie m,int layout,CancellationToken ct) => layout switch
+    {
+        1 => (0, 0, 1d),
+        2 => (Even((m.W - m.H * 1.6) / 2), 0, 1d),
+        3 => (0, 0, m.W / (m.H * 1.6)),
+        _ => Layout(m, ct)
+    };
     // Split at whole seconds so both decoders share the same 30 Hz time grid.
     static (List<Sample> frames, string label) Decode(Movie m, int layout, bool fast,
         Action<double, string> progress, CancellationTokenSource signal)
     {
         var ct = signal.Token;
-        var (x, y, z) = layout switch
-        {
-            1 => (0, 0, 1d),
-            2 => (Even((m.W - m.H * 1.6) / 2), 0, 1d),
-            3 => (0, 0, m.W / (m.H * 1.6)),
-            _ => Layout(m, ct)
-        };
+        var (x, y, z) = ResolveLayout(m,layout,ct);
         const int hz = Reader.Hz;
         int width = Even(m.H * z * .25), height = Even(m.H * z * .26);
         int cropR = m.W - width - x, cropB = m.H - height - y;
@@ -102,7 +103,7 @@ static partial class Media
             throw new FormatException("找不到左上角的死亡次数与 X、Y 坐标。请在参数中选择对应布局，并确认录屏中显示了这些信息。");
         return (frames, $"定位 {x}, {y}  ·  {z:P0}");
     }
-    public static List<(double, double)> MatchAudio(Movie m, string? effect, CancellationToken ct, bool cache)
+    public static List<(double, double)> MatchAudio(Movie m, SaveSample? effect, CancellationToken ct, bool cache)
     {
         if (!m.Audio) return [];
         ct.ThrowIfCancellationRequested();
@@ -115,7 +116,7 @@ static partial class Media
         return hits;
     }
     public static Scan Analyze(Movie m, Action<double, string> progress, CancellationToken ct, int layout = 0,
-        string? effect = null, bool fast = true, bool sound = true, bool cache = true)
+        SaveSample? effect = null, bool fast = true, bool sound = true, bool cache = true)
     {
         using var signal = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = signal.Token;

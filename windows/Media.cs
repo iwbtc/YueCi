@@ -2,6 +2,7 @@ global using System.Diagnostics;
 using System.Text.RegularExpressions;
 namespace SpikeCut;
 record Movie(string File, double Seconds, int W, int H, double Fps, bool Audio, string Codec);
+readonly record struct OverlayParts(int Width,int Height,int LabelWidth,int LabelHeight,int LabelX,int LabelY);
 record Scan(Movie Video, List<Sample> Frames, List<(double Time, double Score)> Sounds, string Layout)
 {
     public bool FromCache { get; init; }
@@ -50,7 +51,7 @@ static partial class Media
         string s = Pipe(["-i", file], _ => "", ct, true);
         var time = Regex.Match(s, @"Duration: (\d+):(\d+):([\d.]+)");
         var vid = Regex.Match(s, @"(?m)^\s*Stream #0:\d+[^\r\n]*?: Video: (\w+)[^\n]*? (\d{2,5})x(\d{2,5})[^\n]*?([\d.]+) fps");
-        if (!time.Success || !vid.Success) throw new Exception("无法读取视频的时长、分辨率或帧率，请选择本地 MP4、MOV 或 MKV 录屏。");
+        if (!time.Success || !vid.Success) throw new InvalidDataException("无法读取视频的时长、分辨率或帧率，请选择本地 MP4、MOV 或 MKV 录屏。");
         return new(file, int.Parse(time.Groups[1].Value) * 3600 + int.Parse(time.Groups[2].Value) * 60 + double.Parse(time.Groups[3].Value), int.Parse(vid.Groups[2].Value), int.Parse(vid.Groups[3].Value), double.Parse(vid.Groups[4].Value), Regex.IsMatch(s, @"(?m)^\s*Stream #0:\d+[^\r\n]*?: Audio: "), vid.Groups[1].Value);
     }
     static int Even(double v) => Math.Max(0, 2 * (int)Math.Round(v / 2));
@@ -88,14 +89,22 @@ static partial class Media
         }
         return best < 45 ? (0, 0, 1) : pick;
     }
-    public static List<(double Time, double Score)> Audio(Movie m, string? effect, CancellationToken ct)
+    public static SaveSample LoadSaveSample(string file, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!File.Exists(file)) throw new FileNotFoundException("找不到选中的存档音效，请重新选择。", file);
+        var shape = Pipe(["-i", file, "-map", "0:a:0", "-vn", "-t", "10", "-ar", "12000", "-ac", "1", "-f", "s16le", "-"], Sound.Template, ct);
+        var sample = new SaveSample(Path.GetFileName(file), shape);
+        if (!sample.IsValid) throw new InvalidDataException("无法建立存档音效识别样本，请选择其他音效。");
+        return sample;
+    }
+    public static List<(double Time, double Score)> Audio(Movie m, SaveSample? effect, CancellationToken ct)
     {
         if (!m.Audio) return [];
-        var shape = effect == null ? null : Pipe(["-i", effect, "-vn", "-t", "10", "-ar", "12000", "-ac", "1", "-f", "s16le", "-"], Sound.Template, ct);
-        return Pipe(["-i", m.File, "-map", "0:a:0", "-vn", "-af", "aresample=12000:async=1:first_pts=0", "-ar", "12000", "-ac", "1", "-f", "s16le", "-"], s => Sound.Find(s, ct, shape), ct);
+        return Pipe(["-i", m.File, "-map", "0:a:0", "-vn", "-af", "aresample=12000:async=1:first_pts=0", "-ar", "12000", "-ac", "1", "-f", "s16le", "-"], s => Sound.Find(s, ct, effect?.Shape), ct);
     }
     static void Run(IEnumerable<string> args, CancellationToken ct) => Pipe(args, s => { s.CopyTo(Stream.Null); return true; }, ct);
-    public static string Render(IReadOnlyList<Movie> movies, List<Cut> clips, string destination, ExportPreferences options, Action<double, string> progress, CancellationToken ct, Action<string>? reportMix=null, PreviewPool? pool=null, Action<MixTrack>? recordTrack=null)
+    public static string Render(IReadOnlyList<Movie> movies, List<Cut> clips, string destination, ExportPreferences options, Action<double, string> progress, CancellationToken ct, Action<string>? reportMix=null, PreviewPool? pool=null, Action<MixTrack>? recordTrack=null, string? overlayMovie=null, string overlayPosition="0:0", OverlayParts? overlayParts=null)
     {
         if (clips.Count == 0) throw new Exception("请先勾选要导出的片段。");
         Movie first = movies[0];
@@ -115,13 +124,13 @@ static partial class Media
         if (fps <= 0) throw new InvalidDataException("首段录屏的帧率无效。");
         string fit = $"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
         // A seek between input frames must not leave a one-frame gap at the start of each take.
-        string filter = (uniform || remix!=null || options.Rate!=0 ? $"fps={Num(fps)}:start_time=0," : "") + (draft || uniform || options.Height!=0 ? fit : "pad=ceil(iw/2)*2:ceil(ih/2)*2");
+        string filter = (uniform || remix!=null || options.Rate!=0 ? $"fps={Num(fps)}:start_time=0," : "setpts=PTS-STARTPTS,") + (draft || uniform || options.Height!=0 ? fit : "pad=ceil(iw/2)*2:ceil(ih/2)*2");
         string folder = Path.GetDirectoryName(destination)!;
         string temp = Path.Combine(folder, ".spikecut_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         var keys=pool==null?null:PreviewPool.Fingerprint(movies,clips,options);
         if(keys!=null)pool!.Prune(keys.ToHashSet());
-        bool gpu = !draft && !options.Cpu; var lines = new List<string>(); double done = 0, total = clips.Sum(c => c.Length);
+        bool gpu = !draft && !options.Cpu; var lines = new List<string>(); double done = 0, total = clips.Sum(c => TakeLength(c,fps));
         if(draft)filter=filter.Replace(":force_original_aspect_ratio",":flags=fast_bilinear:force_original_aspect_ratio");
         try
         {
@@ -140,7 +149,17 @@ static partial class Media
                     if(draft)args.AddRange(["-filter_threads","2","-threads","4"]);
                     args.AddRange(["-i",m.File]);
                     if (original && !m.Audio) args.AddRange(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
-                    args.AddRange(["-t", Num(duration), "-map", "0:v:0", "-vf", filter, "-pix_fmt", "yuv420p"]);
+                    if (overlayMovie == null)
+                        args.AddRange(["-t", Num(duration), "-map", "0:v:0", "-vf", filter, "-pix_fmt", "yuv420p"]);
+                    else
+                    {
+                        int layer=original&&!m.Audio?2:1;
+                        string graph=$"[0:v]{filter},setpts=PTS-STARTPTS[base];[{layer}:v]setpts=PTS-STARTPTS";
+                        if(overlayParts is { } a)
+                            graph+=$",split=2[upper][lower];[upper]crop={a.Width}:{a.Height}:0:0[art];[lower]crop={a.LabelWidth}:{a.LabelHeight}:0:{a.Height}[keys];[base][art]overlay={overlayPosition}:eof_action=repeat[decorated];[decorated][keys]overlay={a.LabelX}:{a.LabelY}:eof_action=repeat[final]";
+                        else graph+=$"[art];[base][art]overlay={overlayPosition}:eof_action=repeat[final]";
+                        args.AddRange(["-ss",Num(done),"-i",overlayMovie,"-filter_complex",graph,"-t",Num(duration),"-map","[final]","-pix_fmt","yuv420p"]);
+                    }
                     if (gpu) args.AddRange(["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", quality, "-b:v", "0"]);
                     else args.AddRange(["-c:v", "libx264", "-preset", draft?"ultrafast":"veryfast", "-crf", quality]);
                     if(draft)args.AddRange(["-threads","3","-g",Math.Max(1,(int)Math.Round(fps*.5)).ToString(CultureInfo.InvariantCulture),"-bf","0"]);

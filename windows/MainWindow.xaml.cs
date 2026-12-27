@@ -22,8 +22,12 @@ public partial class MainWindow : Window
     int layout = -1;
     bool lastFast, lastCache, matchedAudio;
     string timing = "";
-    string? effect, appliedEffect, output;
-    ExportPreferences prefs=ExportPreferences.Load();
+    SaveSample? effect, appliedEffect;
+    string? output;
+    ExportPreferences preferences=ExportPreferences.Load();
+    bool useRecordedSound;
+    // A finished recording may already contain the player's music and effects.
+    ExportPreferences prefs=>useRecordedSound?preferences with {Audio=true,Remix=false}:preferences;
     List<Cut> clips = [];
     bool updating, playing, sequence, dirty;
     int preview = -1;
@@ -36,11 +40,13 @@ public partial class MainWindow : Window
         else SystemCommands.MaximizeWindow(this);
     }
     void CloseWindow(object s, RoutedEventArgs e) => Close();
-    public MainWindow()
+    public MainWindow():this(null){}
+    internal MainWindow(string? liveSettingsPath)
     {
+        this.liveSettingsPath=liveSettingsPath;
         Palette.Apply(Palette.Read());
         Motion.Install();
-        InitializeComponent(); OpenChapter(0); Labels(); Tab(true); Restyle(); UpdateExportUI();
+        InitializeComponent(); InitializeCuts(); OpenChapter(0); Labels(); Tab(true); Restyle(); UpdateExportUI();
         Shell.SizeChanged += (_,_) => {FitTitle(); if(Transition.IsVisible)EndTransition();};
         Loaded += (_,_) => {
             FitTitle(); UpdateMotion();
@@ -62,7 +68,13 @@ public partial class MainWindow : Window
             Maximize.ToolTip = max ? "还原" : "最大化";
         };
         timer.Tick += Tick; timer.Start();
-        Closing += (_, e) => { if (job != null) { e.Cancel = true; job.Cancel(); closing = true; } else { timer.Stop(); LeaveWatch(false);Player.Close();pool.Dispose(); } };
+        Closing += (_, e) => {
+            if(loadingSample){e.Cancel=true;closing=true;return;}
+            FlushCuts();
+            if(InLive && recorder?.Leave()==false){e.Cancel=true;return;}
+            if(job!=null){e.Cancel=true;job.Cancel();closing=true;}
+            else{timer.Stop();LeaveWatch(false);Player.Close();pool.Dispose();}
+        };
     }
     void Opening()
     {
@@ -194,12 +206,12 @@ public partial class MainWindow : Window
     void HideTime(object s,MouseEventArgs e) => TimeHint.Visibility=Visibility.Collapsed;
     bool closing;
     void FrameArt(object sender, SizeChangedEventArgs e) => FitCover();
-    bool Busy => job != null;
-    Settings Options => new(Score.Value / 100, Radius.Value, Pad.Value, Minimum.Value, Tail.IsChecked == true, Audio.IsChecked == true, Coords.IsChecked == true);
+    bool Busy => job != null || loadingSample;
+    Settings Options => new(Score.Value / 100, Math.Round(Radius.Value,2), Math.Round(Pad.Value,2), Math.Round(Minimum.Value,2), Tail.IsChecked == true, Audio.IsChecked == true, Coords.IsChecked == true);
     void SliderChange(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if(!IsInitialized)return;
-        Labels();
+        CutsChanged();
         if(sender is Slider s && s.IsVisible && Motion.Enabled)
         {
             TextBlock value=s==Score ? ScoreVal : s==Radius ? RadVal : s==Pad ? PadVal : MinVal;
@@ -234,7 +246,7 @@ public partial class MainWindow : Window
         PadVal.Text = $"{Pad.Value:0.00} 秒"; MinVal.Text = $"{Minimum.Value:0.00} 秒";
     }
     void RefreshSettings(object sender, RoutedEventArgs e) => Labels();
-    void LayoutChanged(object sender, SelectionChangedEventArgs e) { if (IsInitialized) Labels(); }
+    void LayoutChanged(object sender, SelectionChangedEventArgs e) { if (IsInitialized) CutsChanged(); }
     void PlaceFlag(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         Canvas.SetLeft(FlagPin,280*e.NewValue);
@@ -345,13 +357,14 @@ public partial class MainWindow : Window
     void SetUI()
     {
         Demo.IsEnabled = !Busy;
-        Bar.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
+        Bar.Visibility = job != null ? Visibility.Visible : Visibility.Collapsed;
         Signal.Fill = Busy ? Accent : Ready;
         UpdateMotion();
         if (movies.Length == 0)
-            EmptyHeading.Text = Busy ? "正在分析录屏" : "等待导入录屏";
+            EmptyHeading.Text = loadingSample ? "正在读取存档音效" : Busy ? "正在分析录屏" : "等待导入录屏";
         Params.IsEnabled = Import.IsEnabled = Pick.IsEnabled = Rows.IsEnabled = PreferencesButton.IsEnabled = SoundButton.IsEnabled = FormatButton.IsEnabled = Auto.IsEnabled = BatchButton.IsEnabled = SourcePicker.IsEnabled = !Busy;
-        Export.Visibility = Busy ? Visibility.Collapsed : Visibility.Visible; Cancel.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
+        LiveStateChanged();
+        Export.Visibility = job != null ? Visibility.Collapsed : Visibility.Visible; Cancel.Visibility = job != null ? Visibility.Visible : Visibility.Collapsed;
         Export.IsEnabled = Sequence.IsEnabled = !Busy && clips.Any(c => c.Keep);
         Folder.IsEnabled = output != null;
         Seek.IsEnabled = Play.IsEnabled = video != null && (!prefs.Remix || !Busy);
@@ -382,12 +395,13 @@ public partial class MainWindow : Window
         double from=Canvas.GetTop(Beacon);
         bool changed = settings != (Params.Visibility==Visibility.Visible);
         Params.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
-        Results.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
-        ClipsTab.Tag = settings ? null : "On"; ParamsTab.Tag = settings ? "On" : null;
+        Results.Visibility = !settings&&!InLive ? Visibility.Visible : Visibility.Collapsed;
+        if(recorder!=null)recorder.RecorderPage.Visibility=InLive&&!settings?Visibility.Visible:Visibility.Collapsed;
+        CaptureTab.Tag=ClipsTab.Tag = settings ? null : "On"; ParamsTab.Tag = settings ? "On" : null;
         if(changed && IsLoaded)
         {
             Side.UpdateLayout();
-            Motion.Reveal(settings ? Params : Results,0,14,320);
+            Motion.Reveal(settings ? Params : InLive?recorder!.RecorderPage:Results,0,14,320);
             PositionBeacon(true,from);
         }
     }
@@ -399,7 +413,7 @@ public partial class MainWindow : Window
     void OnDrop(object s, DragEventArgs e)
     {
         DropCue.Visibility=Visibility.Collapsed;
-        if (!Busy && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        if (!Busy && !InLive && e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {
             e.Handled = true;
             ImportFiles(files);
@@ -410,7 +424,7 @@ public partial class MainWindow : Window
     {
         if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         e.Handled=true;
-        e.Effects=Busy ? DragDropEffects.None : (e.AllowedEffects & DragDropEffects.Copy);
+        e.Effects=Busy || InLive ? DragDropEffects.None : (e.AllowedEffects & DragDropEffects.Copy);
         if(e.Effects==DragDropEffects.None) return;
         if(DropCue.Visibility==Visibility.Visible) return;
         if(e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length==0) return;
@@ -421,7 +435,7 @@ public partial class MainWindow : Window
     }
     public void ImportFiles(string[] paths)
     {
-        if (Busy) return;
+        if (Busy || InLive) return;
         var files = paths.Where(File.Exists).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
         if (files.Length == 1) LoadFiles(files);
@@ -452,25 +466,26 @@ public partial class MainWindow : Window
     {
         bool enabled=Auto.IsChecked==true;
         if(enabled==prefs.Automatic)return;
-        prefs=prefs with { Automatic=enabled };
-        try { prefs.Save(); }
+        preferences=preferences with { Automatic=enabled };
+        try { preferences.Save(); }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { StatusText("自动导出更改仅本次有效，请检查设置目录权限。"); }
     }
     void ShowPreferences(object s,RoutedEventArgs e)
     {
         if(Busy)return;
+        if(InLive){LivePreferences(false);return;}
         Pause();
         var dialog=new PreferencesWindow(this,prefs,movies,s==FormatButton,clips.Where(c=>c.Keep).ToList(),s==SoundButton);
         if(dialog.ShowDialog()!=true)return;
         bool resumeMix=watching;
-        LeaveWatch(true);prefs=dialog.Result;UpdateExportUI();SetUI();
+        useRecordedSound=false;UsePreferences(dialog.Result);
         if(prefs.Remix && (dialog.WatchRequested || resumeMix) && clips.Any(c=>c.Keep)) { _=WatchMix(false);return; }
         if(movies.Length==0) StatusText("已保存设置　·　"+(prefs.CustomFolder?prefs.Folder:"与第一段录屏保存在同一文件夹"));
     }
 
     internal async void LoadFiles(string[] paths)
     {
-        if (Busy || paths.Length == 0 || !CanReplace()) return;
+        if (Busy || InLive || paths.Length == 0 || !CanReplace()) return;
         pendingPaths = paths; ShowClips();
         await Work(async token =>
         {
@@ -488,9 +503,11 @@ public partial class MainWindow : Window
     }
     async Task ProcessFiles(Movie[] next, bool fresh, CancellationToken token)
     {
-        int index = LayoutMode.SelectedIndex;
-        bool fast = Fast.IsChecked == true, cache = Cache.IsChecked == true;
-        var opt = Options;
+        var profile=CurrentCuts();
+        int index = profile.Layout;
+        bool fast = profile.Fast, cache = profile.Cache;
+        var opt = profile.Rules;
+        var effect = profile.Effect;
         bool rebuild = fresh || scans.Length != next.Length || layout != index || lastFast != fast || lastCache != cache;
         var sw = Stopwatch.StartNew();
         Scan[] result = new Scan[next.Length];
@@ -538,10 +555,8 @@ public partial class MainWindow : Window
         timing = $"{mode} {sw.Elapsed.TotalSeconds:0.00} 秒";
         if (fresh)
         {
-            pool.Dispose();openId++; Pause(); Player.Close(); video = null; source = -1; output = null; opening = false;
-            Welcome.Visibility = Fallback.Visibility = Demo.Visibility = Visibility.Collapsed;
-            EditControls.Visibility=Visibility.Visible;
-            ParameterHint.Text="应用参数会重新计算片段，替换手动调整";
+            ResetPlayer();
+            useRecordedSound=false;UpdateExportUI();
         }
         scans = result; movies = next; layout = index; appliedEffect = effect;
         matchedAudio = opt.UseAudio; lastFast = fast; lastCache = cache;
@@ -552,6 +567,7 @@ public partial class MainWindow : Window
         SourcePicker.ItemsSource = movies.Select((m, i) => $"{i + 1:D2}   {Path.GetFileName(m.File)}").ToArray();
         switchPicker = false;
         BatchLabel.Text = movies.Length > 1 ? $"多段合剪  ·  {movies.Length}" : "多段合剪";
+        FitTitle();
         Refresh(); ShowClips();
         EmptyHeading.Text = "没有符合条件的片段";
         Empty.Text = "可以调低最短片段和同点判定距离，或手动补片段。";
@@ -566,11 +582,13 @@ public partial class MainWindow : Window
     }
     async void Apply(object sender, RoutedEventArgs e)
     {
-        if (movies.Length == 0) { StatusText("参数已设置，导入录屏后生效。"); return; }
+        if(!FlushCuts())return;
+        if(InLive){Tab(false);CutNotice("剪辑参数已保存，下次录制和导入时生效。");return;}
+        if (movies.Length == 0) { StatusText("剪辑参数已保存，下次导入和录制时生效。"); return; }
         if (!CanReplace()) return;
         await Work(t => ProcessFiles(movies, false, t));
     }
-    double StartOfGame(int index) => Math.Max(0, scans[index].Frames.FindIndex(q => q.Count >= 0 && q.Valid)) / (double)Reader.Hz;
+    double StartOfGame(int index) => index>=scans.Length?0:Math.Max(0, scans[index].Frames.FindIndex(q => q.Count >= 0 && q.Valid)) / (double)Reader.Hz;
     void SourceSelected(object sender, SelectionChangedEventArgs e)
     {
         int i = SourcePicker.SelectedIndex;
@@ -628,16 +646,16 @@ public partial class MainWindow : Window
         if (!playing || opening) return;
         if (sequence && preview >= 0) Advance(preview + 1); else Pause();
     }
-    void ChooseSound(object s, RoutedEventArgs e)
+    async void ChooseSound(object s, RoutedEventArgs e)
     {
         var d = new OpenFileDialog { Title = "选择单独的存档音效，建议从声音开始处截取 0.2 秒以上", Filter = "音效|*.wav;*.mp3;*.ogg;*.flac;*.aac;*.m4a;*.opus" };
-        if (d.ShowDialog(this) == true) { effect = d.FileName; EffectName.Text = Path.GetFileName(effect); EffectName.ToolTip = effect; UseBuiltIn.Visibility=Visibility.Visible; }
+        if (d.ShowDialog(this) == true)await LoadSample(d.FileName);
     }
-    void ResetSound(object s, RoutedEventArgs e) { effect = null; EffectName.Text = "内置存档音"; EffectName.ToolTip = null; UseBuiltIn.Visibility=Visibility.Collapsed; }
+    void ResetSound(object s, RoutedEventArgs e) { SetSample(null);if(FlushCuts())CutNotice("导入和实时剪辑已切换至内置存档音。"); }
     void ResetSettings(object s, RoutedEventArgs e)
     {
-        Score.Value = 75; Radius.Value = .72; Pad.Value = .23; Minimum.Value = .65;
-        Fast.IsChecked = Cache.IsChecked = Audio.IsChecked = Coords.IsChecked = Tail.IsChecked = true; LayoutMode.SelectedIndex = 0; ResetSound(s, e); Labels();
+        SetCuts(new(new()));
+        if(FlushCuts())CutNotice("剪辑参数已恢复默认，录制设置保持不变。");
     }
     void Refresh(int selected = -1)
     {
@@ -745,7 +763,9 @@ public partial class MainWindow : Window
     }
     void KeyDownWindow(object s, KeyEventArgs e)
     {
+        if(e.Key==Key.L && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;ToggleLive(this,e);return;}
         if(e.Key==Key.OemComma && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;ShowPreferences(this,e);return;}
+        if(InLive)return;
         if (video == null || e.OriginalSource is ComboBox || Status.IsKeyboardFocusWithin) return;
         if (e.Key == Key.Space && e.OriginalSource is not CheckBox) { PlayClick(); e.Handled = true; }
         if (e.Key == Key.Left || e.Key == Key.Right)
