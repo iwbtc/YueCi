@@ -80,17 +80,17 @@ static class ScanCache
     }
     public static Scan? Frames(string? key, Movie m) => Load(key, r =>
     {
-        string label = r.ReadString(); int count = r.ReadInt32();
-        if (count <= 0 || count > m.Seconds * 31 + 300 || r.BaseStream.Length - r.BaseStream.Position != count * 20L)
+        string label = r.ReadString(); bool stretched = r.ReadBoolean(); int count = r.ReadInt32();
+        if (count <= 0 || count > m.Seconds * 31 + 300 || r.BaseStream.Length - r.BaseStream.Position != count * 26L)
             throw new InvalidDataException();
         List<Sample> frames = new(count);
-        for (int i = 0; i < count; i++) frames.Add(new(r.ReadInt32(), r.ReadDouble(), r.ReadDouble()));
-        return new Scan(m, frames, [], label);
+        for (int i = 0; i < count; i++) frames.Add(new(r.ReadInt32(), r.ReadDouble(), r.ReadDouble(), r.ReadByte(), r.ReadBoolean(), r.ReadInt16(), r.ReadInt16()));
+        return new Scan(m with {Stretched=stretched}, frames, [], label);
     });
-    public static void SaveFrames(string? key, List<Sample> frames, string label) => Store(key, w =>
+    public static void SaveFrames(string? key, List<Sample> frames, string label, bool stretched=false) => Store(key, w =>
     {
-        w.Write(label); w.Write(frames.Count);
-        foreach (var q in frames) { w.Write(q.Count); w.Write(q.X); w.Write(q.Y); }
+        w.Write(label); w.Write(stretched); w.Write(frames.Count);
+        foreach (var q in frames) { w.Write(q.Count); w.Write(q.X); w.Write(q.Y); w.Write(q.DimLevel); w.Write(q.Result); w.Write(q.Item1); w.Write(q.Item2); }
     });
     public static List<(double, double)>? Sounds(string? key) => Load(key, r =>
     {

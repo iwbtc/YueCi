@@ -23,7 +23,37 @@ static partial class Program
             tick.Start();Dispatcher.PushFrame(frame);
         }
     }
-    static void CheckSample(string dir,string file,string sample)
+    // Replay a real uncut recording through the integrated recovery controls.
+    static void CheckRetry(string dir,string file,string sample)
+    {
+        var win=new MainWindow(file);
+        try{
+            ShowOffscreen(win);
+            win.Width=940;win.Height=620;
+            win.UsePreferences(new ExportPreferences{Automatic=true,CustomFolder=true,Folder=dir,Height=0});
+            win.Cache.IsChecked=false;
+            var before=Media.Probe(sample,default);
+            var panel=OpenLive(win,win.LiveButton);
+            var noCuts=new Result(sample,0,0,before.Seconds,"没能读到死亡次数或坐标。");
+            var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+            typeof(PanelWindow).GetMethod("MovieSaved",flags)!.Invoke(panel,[noCuts]);
+            typeof(PanelWindow).GetMethod("CaptureChanged",flags)!.Invoke(panel,[false]);
+            Layout(win);
+            Check(panel.RetryCut.IsVisible && panel.EditResult.IsVisible && panel.Status.Text.Contains("一键重剪"),
+                "uncut recording offers one-click retry and manual editing");
+            Save(win.Shell,"retry");
+            Click(win,panel.RetryCut);
+            Until(()=>win.EditorBody.IsVisible&&win.LiveButton.IsEnabled,180);
+            var cuts=win.Rows.Items.Cast<Cut>().Where(c=>c.Keep).ToArray();
+            var output=Directory.GetFiles(dir,"*.mp4").Single();
+            var after=Media.Probe(output,default);
+            Check(cuts.Length>0 && after.Seconds<before.Seconds && after.Audio==before.Audio &&
+                !output.Contains("待检查") && !output.Contains("未剪辑") && File.Exists(sample),
+                $"retry exported {cuts.Length} clips, {after.W} x {after.H}, {after.Seconds:F2} s");
+            Save(win.Shell,"retry-edited");
+        }finally{win.Close();}
+    }
+    static void CheckSample(string dir,string file,string sample,string? copyTo=null)
     {
         var win=new MainWindow(file);
         try{
@@ -51,6 +81,7 @@ static partial class Program
                 Directory.GetFiles(dir,"*.mp4").Length==1,"Keep every cut without a second export");
             Layout(win);
             Save(win.Shell,"editor-handoff");
+            if(copyTo!=null)File.Copy(exported,copyTo,false);
         }finally{win.Close();}
     }
     static void CheckRecording(string dir,string file,bool cpu)

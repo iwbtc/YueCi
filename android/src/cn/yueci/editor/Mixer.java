@@ -7,7 +7,7 @@ import java.nio.*;
 import java.util.*;
 import cn.yueci.editor.VideoEngine.Source;
 
-// Read only the kept parts of the original audio. The original PCM never enters the mix.
+// Original sound and replacement sound use separate paths into one continuous AAC encoder.
 final class Mixer {
     static final int RATE=48000;
     static final class Options {
@@ -23,13 +23,66 @@ final class Mixer {
     int jumps,saves;
     Mixer(VideoEngine e,Options options){
         engine=e;cfg=options;
-        for(int i=0;i<5;i++)sounds[i]=Effects.sound(i);
+        if(cfg!=null)for(int i=0;i<5;i++)sounds[i]=Effects.sound(i);
     }
     String counts(){return "跳跃 "+jumps+" 次  ·  存档 "+saves+" 次";}
     static float sample(ByteBuffer buf,int p,int bytes){
         return bytes==4?buf.getFloat(p):buf.getShort(p)/32768f;
     }
     static long length(Clip c){return Math.round(c.end*1e6)-Math.round(c.start*1e6);}
+    interface Stereo {void put(float left,float right)throws Exception;}
+    // Use each decoded buffer's own PTS, including buffers which straddle a cut.
+    // Missing samples are silence, overlapping samples are discarded.
+    static long originalBlock(ByteBuffer pcm,int offset,int size,int rate,int channels,int bytes,
+                              long ptsUs,long cursor,long limit,Stereo output)throws Exception{
+        if(rate<=0||channels<=0||(bytes!=2&&bytes!=4))throw new IOException("无效的原声音轨");
+        int stride=channels*bytes,count=size/stride,other=channels>1?bytes:0;
+        if(count==0)return cursor;
+        double first=ptsUs*(double)RATE/1_000_000;
+        long start=Math.round(first),end=Math.min(limit,Math.round(first+count*(double)RATE/rate));
+        while(cursor<start&&cursor<end){output.put(0,0);cursor++;}
+        for(;cursor<end;cursor++){
+            double pos=Math.max(0,Math.min(count-1,(cursor-first)*rate/RATE));
+            int a=offset+(int)pos*stride,b=(int)pos+1<count?a+stride:a;
+            float k=(float)(pos-(int)pos);
+            float gain=Math.min(1,Math.min(cursor/240f,(limit-cursor)/288f));
+            float l=sample(pcm,a,bytes)*(1-k)+sample(pcm,b,bytes)*k;
+            float r=sample(pcm,a+other,bytes)*(1-k)+sample(pcm,b+other,bytes)*k;
+            output.put(l*gain,r*gain);
+        }
+        return cursor;
+    }
+    void original(File file,List<Source> sources,List<Clip> clips)throws Exception{
+        long duration=0;
+        for(Clip c:clips)duration+=length(c);
+        total=ExportPlan.frame(duration,RATE);
+        int delay=primingPackets();
+        try(Encoder enc=new Encoder()){
+            enc.skip=delay;enc.open(file);
+            long timeline=0;
+            int n=0;
+            Stereo samples=enc::pcm;
+            for(Clip c:clips){
+                engine.check();
+                engine.progress.update(n*23/clips.size(),"整理原声  "+(++n)+" / "+clips.size());
+                Source source=sources.get(c.source);
+                long start=Math.round(c.start*1e6),end=Math.round(c.end*1e6);
+                timeline+=length(c);
+                long from=enc.frame,until=ExportPlan.frame(timeline,RATE);
+                if(source.audio!=null){
+                    engine.decode(source,false,start-200000,end,(codec,i,b,f)->{
+                        int encoding=VideoEngine.number(f,"pcm-encoding",2);
+                        if(encoding!=2&&encoding!=4)throw new IOException("此设备无法转码该原声，请尝试静音导出");
+                        originalBlock(codec.getOutputBuffer(i).order(ByteOrder.LITTLE_ENDIAN),b.offset,b.size,
+                                f.getInteger("sample-rate"),f.getInteger("channel-count"),encoding==4?4:2,
+                                b.presentationTimeUs-start,enc.frame-from,until-from,samples);
+                    });
+                }
+                while(enc.frame<until)enc.pcm(0,0);
+            }
+            enc.finish();
+        }
+    }
     void detect(List<Source> sources,List<Clip> clips)throws Exception{
         Effects fx=new Effects(engine.context);
         long timeline=0;int number=0;
@@ -38,11 +91,11 @@ final class Mixer {
             Source source=sources.get(c.source);
             long start=Math.round(c.start*1e6),end=Math.round(c.end*1e6);
             timeline+=length(c);
-            long next=Math.round(timeline*.048);
-            if(source.audio!=null&&(cfg.jump>0||cfg.save>0)){
+            long next=ExportPlan.frame(timeline,RATE);
+            if(source.audio!=null){
                 fx.reset();
                 long[] cursor={0};
-                engine.decode(source,false,Math.max(0,start-100000),end+220000,(codec,i,b,f)->{
+                engine.decode(source,false,start-100000,end+220000,(codec,i,b,f)->{
                     ByteBuffer buf=codec.getOutputBuffer(i).order(ByteOrder.LITTLE_ENDIAN);
                     int rate=f.getInteger("sample-rate"),ch=f.getInteger("channel-count");
                     int bytes=VideoEngine.number(f,"pcm-encoding",2)==4?4:2;
@@ -68,7 +121,6 @@ final class Mixer {
             throw new IOException("没有可播放的音效。请检查录屏原声、音量或添加配乐。");
     }
 
-    // Decode background music once along the assembled timeline, independent of the video cuts.
     // AAC encoders can output silent priming packets even with a zero first PTS.
     // Measure our encoder/muxer once, without playing or publishing the probe.
     private static volatile int priming=-1;
@@ -76,13 +128,13 @@ final class Mixer {
         if(priming>=0)return priming;
         File probe=File.createTempFile("yueci-probe-", ".m4a",engine.context.getCacheDir());
         try{
-            Mixer test=new Mixer(engine,new Options(null,0,0,100,false));
+            Mixer test=new Mixer(engine,null);
             test.total=16384;
             try(Encoder out=test.new Encoder()){
                 out.open(probe);
                 for(int i=0;i<test.total;i++){
                     float pulse=i>=4096&&i<5120?(float)(.5*Math.sin(i*.19)):0;
-                    out.put(pulse,pulse);
+                    out.pcm(pulse,pulse);
                 }
                 out.finish();
             }
@@ -108,6 +160,7 @@ final class Mixer {
         catch(Exception ex){engine.check();return 0;}
         finally{probe.delete();}
     }
+    // Decode music along the assembled timeline, independent of the video cuts.
     void write(File file)throws Exception{
         engine.progress.update(18,"正在混音  ·  "+counts());
         int delay=primingPackets();
@@ -152,7 +205,7 @@ final class Mixer {
         void open(File path)throws Exception{
             MediaFormat format=MediaFormat.createAudioFormat("audio/mp4a-latm",RATE,2);
             format.setInteger(MediaFormat.KEY_AAC_PROFILE,MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-            format.setInteger(MediaFormat.KEY_BIT_RATE,192000);
+            format.setInteger(MediaFormat.KEY_BIT_RATE,engine.audioKbps*1000);
             format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,4096);
             mux=new MediaMuxer(path.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             codec=MediaCodec.createEncoderByType("audio/mp4a-latm");
@@ -174,8 +227,13 @@ final class Mixer {
             double fade=Math.min(1,Math.min(frame/Math.min(3840.,total*.08),(total-frame)/Math.min(57600.,total*.35)));
             float gain=(float)(cfg.bgm*.01*fade);
             float l=left*gain+fx,r=right*gain+fx;
-            float scale=32767f*Math.min(1,(total-frame)/576f)*.94f/Math.max(.94f,Math.max(Math.abs(l),Math.abs(r)));
-            block[used++]=(short)(l*scale);block[used++]=(short)(r*scale);frame++;
+            float scale=Math.min(1,(total-frame)/576f)*.94f/Math.max(.94f,Math.max(Math.abs(l),Math.abs(r)));
+            pcm(l*scale,r*scale);
+        }
+        void pcm(float l,float r)throws Exception{
+            block[used++]=(short)Math.round(Math.max(-1f,Math.min(1f,l))*32767f);
+            block[used++]=(short)Math.round(Math.max(-1f,Math.min(1f,r))*32767f);
+            frame++;
             if(used==block.length)submit(false);
         }
         void submit(boolean eos)throws Exception{
@@ -217,7 +275,7 @@ final class Mixer {
             }
         }
         void finish()throws Exception{
-            for(int n=0;n<skip*1024;n++)put(0,0);
+            for(int n=0;n<skip*1024;n++)pcm(0,0);
             if(used>0)submit(false);
             submit(true);drain(true);mux.stop();
         }

@@ -1,11 +1,13 @@
 package cn.yueci.editor;
 
 import android.content.*;
-import android.graphics.Rect;
+import android.database.Cursor;
 import android.media.*;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsContract.Document;
 import java.io.*;
 import java.nio.*;
 import java.util.*;
@@ -16,15 +18,29 @@ final class VideoEngine {
     interface Progress {void update(int percent,String message);}
     final Context context; final Progress progress;
     volatile boolean cancelled;
+    int height=800,fps=30,quality=1,audioKbps=192;
+    List<Effects.Cue> markers=Collections.emptyList();
     VideoEngine(Context c,Progress p){context=c.getApplicationContext();progress=p;}
     void check(){if(cancelled || Thread.currentThread().isInterrupted())throw new CancellationException();}
-    static int number(MediaFormat f,String key,int fallback){return f.containsKey(key)?f.getInteger(key):fallback;}
+    static int number(MediaFormat f,String key,int fallback){
+        if(!f.containsKey(key))return fallback;
+        try{return f.getInteger(key);}
+        catch(ClassCastException ex){return Math.round(f.getFloat(key));}
+    }
+    static double frameRate(MediaFormat f){
+        if(!f.containsKey(MediaFormat.KEY_FRAME_RATE))return 30;
+        double hz;
+        try{hz=f.getInteger(MediaFormat.KEY_FRAME_RATE);}
+        catch(ClassCastException ex){hz=f.getFloat(MediaFormat.KEY_FRAME_RATE);}
+        return hz>0&&Double.isFinite(hz)?hz:30;
+    }
     static int track(MediaExtractor e,String prefix){
         for(int i=0;i<e.getTrackCount();i++)if(e.getTrackFormat(i).getString("mime").startsWith(prefix))return i;
         return -1;
     }
     static final class Source {
         final Uri uri; final String name; MediaFormat video,audio; long duration;
+        boolean stretched;
         Source(Uri u,String n){uri=u;name=n;}
     }
     MediaExtractor open(Source s)throws IOException{
@@ -85,39 +101,76 @@ final class VideoEngine {
             }
         }finally{if(codec!=null)codec.release();e.release();}
     }
+    // Match the desktop fps filter: the last input rounded to each 30 Hz
+    // slot wins. On a stable high-rate stream, avoid mapping earlier images.
+    static int sampleTick(long pts){
+        return (int)(((pts+1)*Detector.HZ+500000L)/1000000L);
+    }
+    static boolean skipEarly(long pts,long interval,long previousInterval,long end){
+        return interval>0&&interval<=20200&&Math.abs(interval-previousInterval)<=2
+                &&pts+interval<end&&sampleTick(pts+interval)==sampleTick(pts);
+    }
     Detector analyze(Source s,int index,int total)throws Exception{
-        inspect(s);
+        return analyze(s,index,total,new ScanRules());
+    }
+    Detector analyze(Source s,int index,int total,ScanRules rules)throws Exception{
+        check();inspect(s);
         Detector d=new Detector(context);
-        String status="识别画面  "+(index+1)+" / "+total;
-        long[] last={-1};
-        final boolean sixty=number(s.video,MediaFormat.KEY_FRAME_RATE,0)==60;
-        decode(s,true,0,s.duration,(c,i,b,f)->{
-            // For exact 60 Hz, only the frame on the 30 Hz grid survives the fps filter.
-            if(sixty&&Math.abs(b.presentationTimeUs*30%1000000-500000)<=30)return;
-            if(Math.round((b.presentationTimeUs+1)*Detector.HZ/1e6)<d.frames.size()-1)return;
-            try(Image img=c.getOutputImage(i)){
-                if(img==null)throw new IOException("设备解码器不支持读取画面");
-                d.frame(img,b.presentationTimeUs+1);
-            }
-            long value=b.presentationTimeUs*85/s.duration;
-            if(last[0]!=value){progress.update((int)((index*100+value)/total),status);last[0]=value;}
-        });
-        // The final half-tick of a 60 fps file can round up to the exact end time.
         int ticks=(int)Math.round(s.duration*Detector.HZ/1e6);
-        while(d.frames.size()>ticks)d.frames.remove(d.frames.size()-1);
-        if(d.confidence<Math.min(12,d.frames.size()*.35) || d.confidence<4)
-            throw new IOException("没有识别到死亡计数和坐标。请使用左上角显示这些信息的横屏录屏。");
-        if(s.audio!=null){
-            progress.update((index*100+85)/total,"匹配存档音  "+(index+1)+" / "+total);
-            SoundMatch matcher=new SoundMatch(context,d.saves);
-            try{
-                decode(s,false,0,s.duration,(c,i,b,f)->{
-                    ByteBuffer buf=c.getOutputBuffer(i);buf.position(b.offset);buf.limit(b.offset+b.size);
-                    matcher.push(buf,b.presentationTimeUs,f.getInteger("sample-rate"),f.getInteger("channel-count"),number(f,"pcm-encoding",2)==4);
-                });
-            }catch(CancellationException ex){throw ex;}
-            catch(Exception ex){android.util.Log.w("YueCi","Audio scan unavailable",ex);d.saves.clear();}
+        d.totalTicks=ticks;
+        ScanStore store=ScanStore.open(context,s,ticks,rules);
+        String sequence="  "+(index+1)+" / "+total;
+        if(store!=null&&store.load(d,false)){
+            progress.update((index*100+85)/total,"复用本地画面识别结果"+sequence);
+        }else{
+            String status=(rules.fast?"快速识别画面":"识别画面")+sequence;
+            long[] last={-1,-1,-1};
+            boolean highRate=rules.fast&&number(s.video,MediaFormat.KEY_FRAME_RATE,0)>=50;
+            decode(s,true,0,s.duration,(c,i,b,f)->{
+                long pts=b.presentationTimeUs;
+                int tick=sampleTick(pts);
+                long interval=last[1]<0?-1:pts-last[1],previousInterval=last[2];
+                last[1]=pts;last[2]=interval;
+                if(tick>=ticks||tick<d.frames.size()-1)return;
+                if(highRate&&skipEarly(pts,interval,previousInterval,s.duration))return;
+                try(Image img=c.getOutputImage(i)){
+                    if(img==null)throw new IOException("设备解码器不支持读取画面");
+                    d.frame(img,tick,rules.layout);
+                }
+                long value=pts*85/s.duration;
+                if(last[0]!=value){progress.update((int)((index*100+value)/total),status);last[0]=value;}
+            });
+            d.validate(ticks);
+            check();
+            if(store!=null&&store.unchanged(context,s))store.store(d,false);
         }
+        s.stretched=d.stretched;
+        check();
+        if(rules.useAudio&&s.audio!=null&&(store==null||!store.load(d,true))){
+            progress.update((index*100+85)/total,"匹配存档音"+sequence);
+            SoundMatch matcher=new SoundMatch(context,d.hits,rules.effect);
+            try{
+                int[] last={-1};
+                decode(s,false,0,s.duration,(c,i,b,f)->{
+                    ByteBuffer buf=c.getOutputBuffer(i);
+                    if(buf==null)throw new IOException("设备无法读取音频");
+                    buf.position(b.offset);buf.limit(b.offset+b.size);
+                    matcher.push(buf,b.presentationTimeUs,f.getInteger("sample-rate"),f.getInteger("channel-count"),number(f,"pcm-encoding",2)==4);
+                    int value=85+(int)(b.presentationTimeUs*14/s.duration);
+                    if(last[0]!=value){progress.update((index*100+value)/total,"匹配存档音"+sequence);last[0]=value;}
+                });
+                check();
+                if(store!=null&&store.unchanged(context,s))store.store(d,true);
+            }catch(CancellationException ex){throw ex;}
+            catch(Exception ex){
+                check();
+                if(rules.effect!=null||!rules.useCoords)throw new IOException("无法读取录屏音频以匹配存档音。",ex);
+                android.util.Log.w("YueCi","Audio scan unavailable",ex);d.hits.clear();
+            }
+        }
+        check();
+        d.selectSaves(rules);
+        progress.update((index*100+99)/total,"正在选取成功片段"+sequence);
         return d;
     }
     static boolean canCopyAudio(List<Source> sources,List<Clip> clips){
@@ -130,54 +183,64 @@ final class VideoEngine {
             fmt=f;
         }return true;
     }
-    // Copy a cropped 4:2:0 image respecting separate planes and interleaved chroma layouts.
-    static void copy(Image input,Image output,byte[] row,byte[] dest,int[] index){
-        Rect bounds=input.getCropRect();
-        int sw=bounds.width(),sh=bounds.height(),dw=output.getWidth(),dh=output.getHeight();
-        double scale=Math.min(dw/(double)sw,dh/(double)sh);
-        int width=Math.max(2,(int)Math.round(sw*scale/2)*2),height=Math.max(2,(int)Math.round(sh*scale/2)*2);
-        Image.Plane[] from=input.getPlanes(),to=output.getPlanes();
-        for(int p=0;p<3;p++){
-            int sub=p==0?1:2;
-            Image.Plane a=from[p],b=to[p];ByteBuffer src=a.getBuffer(),dst=b.getBuffer();
-            int u=a.getPixelStride(),v=b.getPixelStride(),base=src.position()+bounds.top/sub*a.getRowStride()+bounds.left/sub*u;
-            int target=dst.position(),left=((dw-width)/4*2)/sub,top=((dh-height)/4*2)/sub;
-            int w=width/sub,h=height/sub;
-            boolean direct=sw/sub==w && u==1;
-            if(!direct)for(int x=0;x<w;x++)index[x]=x*(sw/sub)/w*u;
-            for(int y=0;y<dh/sub;y++){
-                int offset=target+y*b.getRowStride();
-                if(y>=top&&y<top+h){
-                    int sy=(y-top)*(sh/sub)/h;
-                    src.position(base+sy*a.getRowStride());src.get(row,0,(sw/sub-1)*u+1);
-                    if(left!=0 || w!=dw/sub)Arrays.fill(dest,(byte)(p==0?16:128));
-                    if(direct)System.arraycopy(row,0,dest,left,w);
-                    else for(int x=0;x<w;x++)dest[left+x]=row[index[x]];
-                }else Arrays.fill(dest,(byte)(p==0?16:128));
-                if(v==1){dst.position(offset);dst.put(dest,0,dw/sub);}
-                else for(int x=0;x<dw/sub;x++)dst.put(offset+x*v,dest[x]);
-            }
-        }
-    }
     final class Writer implements AutoCloseable{
-        MediaMuxer mux;MediaCodec enc;int video=-1,audio=-1,w,h;boolean started=false;
+        MediaMuxer mux;MediaCodec enc;MediaExtractor bus;
+        int video=-1,audio=-1,w,h;
+        double rate;boolean originalTiming,loaded;
         final MediaCodec.BufferInfo b=new MediaCodec.BufferInfo();
-        final ByteBuffer audioBuf=ByteBuffer.allocateDirect(512*1024);
+        final ByteBuffer audioBuf=ByteBuffer.allocateDirect(64*1024);
         final MediaCodec.BufferInfo ab=new MediaCodec.BufferInfo();
-        long videoPts=-1,audioPts=-1,nextFrame;byte[] row,dest;int[] index;
-        void init(File path,Source first,MediaFormat sound,int maxWidth)throws Exception{
-            int width=first.video.getInteger("width"),height=first.video.getInteger("height");
-            double scale=Math.min(1,Math.min(maxWidth/(double)width,maxWidth*.625/height));
-            w=Math.max(16,(int)(width*scale/16)*16);h=Math.max(16,(int)(height*scale/16)*16);
+        long videoPts=-1,audioPts=-1,nextFrame,duration;
+        int base,reported=-1;
+        String message;
+        FrameBuffer frame;
+        void init(File path,Source first,Source sound,boolean single,long length)throws Exception{
+            duration=length;
+            base=sound==null?0:24;
+            rate=fps>0?fps:frameRate(first.video);
+            originalTiming=single&&fps==0;
             mux=new MediaMuxer(path.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            if(sound!=null)audio=mux.addTrack(sound);
-            MediaFormat format=MediaFormat.createVideoFormat("video/avc",w,h);
-            format.setInteger("color-format",COLOR_FormatYUV420Flexible);
-            format.setInteger("bitrate",maxWidth==1280?5200000:3000000);
-            format.setInteger("frame-rate",30);format.setInteger("i-frame-interval",1);
-            enc=MediaCodec.createEncoderByType("video/avc");
-            enc.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);enc.start();
-            dest=new byte[w];index=new int[w];
+            if(sound!=null){
+                bus=open(sound);
+                int idx=track(bus,"audio/");
+                if(idx<0)throw new IOException("未能写入音轨");
+                bus.selectTrack(idx);
+                audio=mux.addTrack(bus.getTrackFormat(idx));
+            }
+            int sw=first.video.getInteger("width"),sh=first.video.getInteger("height");
+            sh=ExportPlan.displayHeight(sw,sh,first.stretched);
+            Exception failure=null;
+            // Try system encoders in platform preference order. For each, align
+            // only as required by the codec (1080p must not always become 1072p).
+            for(MediaCodecInfo info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
+                check();
+                if(!info.isEncoder()||!Arrays.asList(info.getSupportedTypes()).contains("video/avc"))continue;
+                MediaCodec trial=null;
+                try{
+                    MediaCodecInfo.CodecCapabilities caps=info.getCapabilitiesForType("video/avc");
+                    boolean yuv=false;
+                    for(int color:caps.colorFormats)if(color==COLOR_FormatYUV420Flexible)yuv=true;
+                    if(!yuv)continue;
+                    MediaCodecInfo.VideoCapabilities vc=caps.getVideoCapabilities();
+                    int[] size=ExportPlan.size(sw,sh,height,vc.getWidthAlignment(),vc.getHeightAlignment());
+                    w=size[0];h=size[1];
+                    if(!vc.areSizeAndRateSupported(w,h,rate))continue;
+                    MediaFormat format=MediaFormat.createVideoFormat("video/avc",w,h);
+                    format.setInteger(MediaFormat.KEY_COLOR_FORMAT,COLOR_FormatYUV420Flexible);
+                    format.setInteger(MediaFormat.KEY_BIT_RATE,vc.getBitrateRange().clamp(ExportPlan.bitrate(w,h,rate,quality)));
+                    format.setInteger(MediaFormat.KEY_FRAME_RATE,Math.max(1,(int)Math.round(rate)));
+                    format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+                    trial=MediaCodec.createByCodecName(info.getName());
+                    trial.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    trial.start();
+                    enc=trial;break;
+                }catch(IOException|RuntimeException ex){
+                    if(trial!=null)trial.release();
+                    failure=ex;
+                }
+            }
+            if(enc==null)throw new IOException("设备不支持所选 H.264 导出规格，请降低分辨率或帧率。",failure);
+            frame=new FrameBuffer(w,h);
         }
         void drain(boolean finish)throws IOException{
             long last=System.nanoTime();
@@ -187,10 +250,15 @@ final class VideoEngine {
                     if(!finish)return;
                     if(System.nanoTime()-last>15_000_000_000L)throw new IOException("编码器超时");
                 }else if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
-                    video=mux.addTrack(enc.getOutputFormat());mux.start();started=true;
+                    video=mux.addTrack(enc.getOutputFormat());mux.start();
                 }else if(i>=0){
-                    if(b.size>0&&(b.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)mux.writeSampleData(video,enc.getOutputBuffer(i),b);
-                    enc.releaseOutputBuffer(i,false);last=System.nanoTime();
+                    try{
+                        if(b.size>0&&(b.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
+                            mux.writeSampleData(video,enc.getOutputBuffer(i),b);
+                            soundUntil(Math.min(duration,b.presentationTimeUs+200000));
+                        }
+                    }finally{enc.releaseOutputBuffer(i,false);}
+                    last=System.nanoTime();
                     if((b.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)return;
                 }
             }
@@ -200,113 +268,215 @@ final class VideoEngine {
             while(true){drain(false);int i=enc.dequeueInputBuffer(5000);if(i>=0)return i;
                 if(System.nanoTime()-start>15_000_000_000L)throw new IOException("编码器输入超时");}
         }
+        void emit(long pts)throws IOException{
+            int in=input();
+            try(Image out=enc.getInputImage(in)){frame.write(out);}
+            enc.queueInputBuffer(in,0,frame.packed.length,pts,0);
+            videoPts=pts;
+            int percent=base+(int)(pts*(91-base)/duration);
+            if(percent>reported){
+                reported=percent;progress.update(percent,message);
+            }
+        }
+        void fill(long until)throws IOException{
+            while(nextFrame<until){
+                emit(ExportPlan.time(nextFrame,rate));
+                nextFrame++;
+            }
+        }
         void append(Source source,Clip cut,long offset)throws Exception{
             long start=Math.round(cut.start*1e6),end=Math.round(cut.end*1e6);
-            long before=videoPts;nextFrame=offset;
-            row=new byte[source.video.getInteger("width")*2+8];
-            // Extractors can floor 1/30 s while the editor rounds it. Treat a sample
-            // within 1 ms of a boundary as belonging to the clip on its right.
+            long stop=Math.max(1,ExportPlan.frame(offset+end-start,rate));
+            if(!originalTiming&&nextFrame>=stop)return;
+            loaded=false;
+            // Keep one frame until the next timestamp is known. Snap each cut
+            // to the shared output clock so even 24 -> 60 fps duplicates correctly.
             decode(source,true,Math.max(0,start-1000),end-1000,(codec,i,info,fmt)->{
-                long delta=info.presentationTimeUs-start;
-                long grid=Math.round(Math.round(delta*30d/1000000)*1000000d/30);
-                if(Math.abs(delta-grid)<=1000)delta=grid;
-                long pts=offset+Math.max(0,delta);
-                if(pts+1000<nextFrame && videoPts!=before)return;
-                if(videoPts==before)pts=offset;
-                if(pts-videoPts<1000&&videoPts>=0)return;
-                int in=input();
-                try(Image src=codec.getOutputImage(i);Image out=enc.getInputImage(in)){
-                    if(src==null||out==null)throw new IOException("此设备不支持 YUV 视频编码");
-                    copy(src,out,row,dest,index);
+                long pts=offset+Math.max(0,info.presentationTimeUs-start);
+                if(originalTiming){
+                    if(!loaded)pts=offset;
+                    if(pts<=videoPts)return;
+                }else if(loaded){
+                    // Compensate for extractor timestamps floored to microseconds.
+                    fill(Math.min(stop,ExportPlan.frame(pts+2,rate)));
+                    if(nextFrame>=stop)return;
                 }
-                enc.queueInputBuffer(in,0,w*h*3/2,pts,0);nextFrame=Math.max(pts-16000,nextFrame)+33333;videoPts=pts;
+                try(Image src=codec.getOutputImage(i)){frame.read(src,source.stretched);}
+                loaded=true;
+                if(originalTiming)emit(pts);
             });
-            if(before==videoPts)throw new IOException("片段没有可导出的画面，请检查切点");
+            if(!loaded)throw new IOException("片段没有可导出的画面，请检查切点");
+            if(!originalTiming)fill(stop);
         }
-        void sound(Source s,long begin,long end,long pos)throws Exception{
-            if(audio<0||s.audio==null)return;
-            MediaExtractor e=open(s);
-            try{
-                e.selectTrack(track(e,"audio/"));e.seekTo(begin,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                while(e.getSampleTrackIndex()>=0 && e.getSampleTime()<end){
-                    check();long t=e.getSampleTime(),pts=pos+t-begin;
-                    if(t>=begin&&pts>audioPts){
-                        audioBuf.clear();int size=e.readSampleData(audioBuf,0);if(size<0)break;
-                        ab.set(0,size,pts,0);mux.writeSampleData(audio,audioBuf,ab);audioPts=pts;
-                    }
-                    e.advance();
+        void soundUntil(long limit)throws IOException{
+            if(bus==null)return;
+            while(bus.getSampleTrackIndex()>=0&&bus.getSampleTime()<limit){
+                check();
+                long pts=bus.getSampleTime();
+                if(pts>audioPts){
+                    audioBuf.clear();
+                    int size=bus.readSampleData(audioBuf,0);
+                    if(size<0)throw new IOException("无法读取合成音轨");
+                    ab.set(0,size,pts,0);
+                    mux.writeSampleData(audio,audioBuf,ab);
+                    audioPts=pts;
                 }
-            }finally{e.release();}
+                bus.advance();
+            }
+        }
+        void finish()throws IOException{
+            enc.queueInputBuffer(input(),0,0,duration,MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            drain(true);
+            if(video<0||videoPts<0)throw new IOException("没有可用的编码画面");
+            soundUntil(duration);
+            if(audio>=0&&audioPts<0)throw new IOException("音轨编码失败，请检查视频格式");
+            // MP4's final sample normally inherits the previous sample duration.
+            // Explicit end times retain short tails and paused VFR recordings.
+            ab.set(0,0,duration,MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            audioBuf.clear();
+            mux.writeSampleData(video,audioBuf,ab);
+            if(audio>=0)mux.writeSampleData(audio,audioBuf,ab);
+            mux.stop();
         }
         public void close(){
-            if(enc!=null)enc.release();
-            if(mux!=null)mux.release();
+            try{if(enc!=null)enc.release();}
+            finally{try{if(bus!=null)bus.release();}finally{if(mux!=null)mux.release();}}
         }
     }
     File pendingPreview;
     String mixCounts="";
     File render(List<Source> sources,List<Clip> clips,boolean mute,int width,Mixer.Options remix)throws Exception{
+        check();
+        if(clips.isEmpty())throw new IOException("请先勾选要导出的片段");
+        markers=Collections.emptyList();mixCounts="";
+        Source first=sources.get(clips.get(0).source);
+        boolean original=false,single=true;
+        long length=0;
+        for(Clip cut:clips){
+            Source s=sources.get(cut.source);
+            if(s!=first)single=false;
+            if(!mute&&s.audio!=null)original=true;
+            if(!Double.isFinite(cut.start)||!Double.isFinite(cut.end)||cut.start<0||Mixer.length(cut)<=0)
+                throw new IOException("片段切点无效");
+            length+=Mixer.length(cut);
+        }
         File tmp=File.createTempFile("yueci-", ".mp4",context.getCacheDir());
         File bus=null;
         boolean ready=false;
         try{
             Source mixed=null;
-            if(remix!=null){
+            if(remix!=null||original){
                 Mixer mixer=new Mixer(this,remix);
-                mixer.detect(sources,clips);
                 bus=File.createTempFile("yueci-", ".m4a",context.getCacheDir());
-                mixer.write(bus);
-                mixCounts=mixer.counts();
-                mixed=new Source(Uri.fromFile(bus),"重配音");
-                MediaExtractor e=open(mixed);
-                try{
-                    int idx=track(e,"audio/");
-                    if(idx<0)throw new IOException("未能写入重配音轨");
-                    mixed.audio=e.getTrackFormat(idx);
-                }finally{e.release();}
+                if(remix!=null){
+                    mixer.detect(sources,clips);
+                    mixer.write(bus);
+                    mixCounts=mixer.counts();
+                    markers=Collections.unmodifiableList(new ArrayList<>(mixer.events));
+                }else mixer.original(bus,sources,clips);
+                mixed=new Source(Uri.fromFile(bus),"成片音轨");
             }
             try(Writer w=new Writer()){
-                MediaFormat audio=mixed==null?null:mixed.audio;
-                if(!mute&&mixed==null)for(Clip c:clips)if(sources.get(c.source).audio!=null){audio=sources.get(c.source).audio;break;}
-                w.init(tmp,sources.get(clips.get(0).source),audio,width);
-                long offset=0;int n=0,base=mixed==null?0:24;
+                w.init(tmp,first,mixed,single,length);
+                long offset=0;int n=0;
                 for(Clip c:clips){
-                    check();progress.update(base+n*(91-base)/clips.size(),"合成画面  "+(++n)+" / "+clips.size());
+                    check();
+                    w.message="合成画面  "+(++n)+" / "+clips.size();
+                    w.reported=-1;
                     w.append(sources.get(c.source),c,offset);
                     offset+=Mixer.length(c);
                 }
-                w.enc.queueInputBuffer(w.input(),0,0,offset,MediaCodec.BUFFER_FLAG_END_OF_STREAM);w.drain(true);
-                progress.update(92,"整理音轨");
-                if(mixed!=null)w.sound(mixed,0,offset,0);
-                else{
-                    offset=0;
-                    for(Clip c:clips){
-                        long start=Math.round(c.start*1e6),end=Math.round(c.end*1e6);
-                        w.sound(sources.get(c.source),start,end,offset);offset+=end-start;
-                    }
-                }
-                w.mux.stop();
+                progress.update(92,"封装 MP4");
+                w.finish();
             }
+            check();
+            progress.update(95,"检查成片");
+            verify(tmp,length,mixed!=null);
             check();ready=true;return tmp;
         }finally{if(bus!=null)bus.delete();if(!ready)tmp.delete();}
     }
-    Uri publish(File tmp)throws Exception{
-            check();progress.update(97,"保存到相册");
-            ContentResolver cr=context.getContentResolver();ContentValues v=new ContentValues();
-            v.put(MediaStore.Video.Media.DISPLAY_NAME,"越刺_"+System.currentTimeMillis()+".mp4");
-            v.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");
-            v.put(MediaStore.Video.Media.RELATIVE_PATH,Environment.DIRECTORY_MOVIES+"/越刺");
-            v.put(MediaStore.Video.Media.IS_PENDING,1);
-            Uri uri=cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,v);
-            if(uri==null)throw new IOException("无法创建文件，请检查剩余空间");
-            try{
-                try(OutputStream out=cr.openOutputStream(uri,"w");InputStream in=new FileInputStream(tmp)){
-                    byte[] buf=new byte[262144];int n;
-                    while((n=in.read(buf))!=-1){check();out.write(buf,0,n);}
+    void verify(File tmp,long duration,boolean withAudio)throws IOException{
+        MediaExtractor e=open(new Source(Uri.fromFile(tmp),"成片"));
+        try{
+            int video=track(e,"video/"),audio=track(e,"audio/");
+            if(video<0||(audio>=0)!=withAudio)throw new IOException("成片缺少音视频轨道，请尝试其他导出规格");
+            for(int idx:new int[]{video,audio}){
+                if(idx<0)continue;
+                MediaFormat f=e.getTrackFormat(idx);
+                if(f.containsKey(MediaFormat.KEY_DURATION)){
+                    long actual=f.getLong(MediaFormat.KEY_DURATION);
+                    if(actual<=0||Math.abs(actual-duration)>1_000_000L)
+                        throw new IOException("成片时长与剪辑列表不一致，请尝试其他导出规格");
                 }
+            }
+        }finally{e.release();}
+    }
+    Uri publish(File tmp)throws Exception{
+        return publish(tmp,null,"越刺_"+System.currentTimeMillis()+".mp4");
+    }
+    Uri publish(File tmp,Uri tree,String name)throws Exception{
+        check();
+        if(!tmp.isFile()||tmp.length()==0)throw new IOException("成片文件为空，请重新导出");
+        if(name==null||name.length()<=4||!name.toLowerCase(Locale.ROOT).endsWith(".mp4")||
+                name.indexOf('/')>=0||name.indexOf('\\')>=0||name.indexOf('\0')>=0)
+            throw new IOException("请检查成片文件名");
+        progress.update(97,tree==null?"保存到相册":"保存到指定目录");
+        ContentResolver cr=context.getContentResolver();
+        Uri collection=MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+        String folder=Environment.DIRECTORY_MOVIES+"/越刺/";
+        String parent=tree==null?null:DocumentsContract.getTreeDocumentId(tree);
+        Set<String> names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> ids=new HashSet<>();
+        try(Cursor rows=tree==null?
+                cr.query(collection,new String[]{MediaStore.Video.Media.DISPLAY_NAME,MediaStore.Video.Media._ID},
+                    MediaStore.Video.Media.RELATIVE_PATH+"=?",new String[]{folder},null):
+                cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent),
+                    new String[]{Document.COLUMN_DISPLAY_NAME,Document.COLUMN_DOCUMENT_ID},null,null,null)){
+            if(rows==null)throw new IOException("无法访问导出目录，请重新选择");
+            while(rows.moveToNext()){
+                check();
+                if(!rows.isNull(0))names.add(rows.getString(0));
+                ids.add(rows.getString(1));
+            }
+        }
+        check();
+        String target=ExportPlan.uniqueName(name,names);
+        ContentValues v=new ContentValues();
+        Uri uri;
+        if(tree==null){
+            v.put(MediaStore.Video.Media.DISPLAY_NAME,target);
+            v.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH,folder);
+            v.put(MediaStore.Video.Media.IS_PENDING,1);
+            uri=cr.insert(collection,v);
+        }else{
+            Uri dir=DocumentsContract.buildDocumentUriUsingTree(tree,parent);
+            uri=DocumentsContract.createDocument(cr,dir,"video/mp4",target);
+        }
+        if(uri==null)throw new IOException("无法创建文件，请检查剩余空间和目录权限");
+        // Only write or clean up the newly allocated document, never an old
+        // document accidentally returned by a provider on a name collision.
+        String id=tree==null?uri.getLastPathSegment():DocumentsContract.getDocumentId(uri);
+        if(id==null||id.equals(parent)||ids.contains(id))throw new IOException("目录返回了已有文件，请更换文件名");
+        try{
+            try(OutputStream out=cr.openOutputStream(uri,"w");InputStream in=new FileInputStream(tmp)){
+                if(out==null)throw new IOException("无法写入导出目录");
+                byte[] buf=new byte[262144];int n;
+                while((n=in.read(buf))!=-1){check();out.write(buf,0,n);}
+                out.flush();
+            }
+            check();
+            if(tree==null){
                 v.clear();v.put(MediaStore.Video.Media.IS_PENDING,0);
                 if(cr.update(uri,v,null,null)<=0)throw new IOException("未能写入相册");
-                return uri;
-            }catch(Exception ex){cr.delete(uri,null,null);throw ex;}
+            }
+            return uri;
+        }catch(Exception ex){
+            try{
+                if(tree==null)cr.delete(uri,null,null);
+                else DocumentsContract.deleteDocument(cr,uri);
+            }catch(Exception cleanup){ex.addSuppressed(cleanup);}
+            throw ex;
+        }
     }
 }

@@ -31,8 +31,14 @@ static partial class Program
         try
         {
             if (args.Length > 0 && !args[0].StartsWith("--")) screenshots = Directory.CreateDirectory(args[0]).FullName;
+            if(Array.IndexOf(args,"--retry") is int retryIndex && retryIndex>=0){
+                CheckRetry(temp.FullName,file,Path.GetFullPath(args[retryIndex+1]));
+                Console.WriteLine($"{passed} retry checks passed");
+                return 0;
+            }
             if(Array.IndexOf(args,"--sample") is int sampleIndex && sampleIndex>=0){
-                CheckSample(temp.FullName,file,Path.GetFullPath(args[sampleIndex+1]));
+                int copy=Array.IndexOf(args,"--copy-to");
+                CheckSample(temp.FullName,file,Path.GetFullPath(args[sampleIndex+1]),copy<0?null:Path.GetFullPath(args[copy+1]));
                 Console.WriteLine($"{passed} sample checks passed");
                 return 0;
             }
@@ -41,9 +47,24 @@ static partial class Program
                 Console.WriteLine($"{passed} sharing checks passed");
                 return 0;
             }
+            if(Array.IndexOf(args,"--timeline") is int timelineIndex && timelineIndex>=0){
+                CheckTimeline(temp.FullName,file,Path.GetFullPath(args[timelineIndex+1]));
+                Console.WriteLine($"{passed} timeline checks passed");
+                return 0;
+            }
+            if(args.Contains("--playback")){
+                CheckPlayback(temp.FullName,file);
+                Console.WriteLine($"{passed} playback checks passed");
+                return 0;
+            }
             if(args.Contains("--warnings")){
                 CheckWarnings(temp.FullName,file);
                 Console.WriteLine($"{passed} warning checks passed");
+                return 0;
+            }
+            if(args.Contains("--fullscreen")){
+                CheckFullscreen(temp.FullName,file,args.Contains("--cpu"));
+                Console.WriteLine($"{passed} fullscreen checks passed");
                 return 0;
             }
             if(args.Contains("--capture")){
@@ -180,12 +201,12 @@ static partial class Program
                     Save(window.Shell, name + "-live");
                     CheckHeader(window, name + " live");
                     Check(Fits(window.LiveHost, window.Shell) &&
-                        new FrameworkElement[] { panel.Profile, panel.BufferTime, panel.SharedLink, panel.PawOn, panel.Toggle }
+                        new FrameworkElement[] { panel.Profile, panel.BufferTime, panel.SharedLink, panel.PawOn, panel.Toggle, panel.Arm, panel.ShowIndicator, panel.PlayCues }
                             .All(item => Fits(item, window.Shell, horizontalOnly: true)),
                         $"{name} capture controls fit horizontally");
                     Check((string)panel.Profile.SelectedValue == "50" && panel.PawIcon.Source != null &&
                         !panel.Pin.IsEnabled && panel.Toggle.IsEnabled, $"{name} idle profile and cat illustration");
-                    Check(Fits(panel.LossWarning,window.Shell)&&Fits(panel.Keys,window.Shell),
+                    Check(Fits(panel.LossWarning,window.Shell)&&Fits(panel.Keys,window.Shell)&&panel.Keys.Text.Contains("F10")&&Fits(panel.Arm,window.Shell),
                         $"{name} loss warning and shortcuts fit");
                     Click(window,panel.SharedLink);
                     Check(window.Params.IsVisible&&!panel.RecorderPage.IsVisible&&Fits(window.ApplyCuts,window.SideRail),

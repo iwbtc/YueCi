@@ -33,30 +33,52 @@ public partial class PanelWindow {
  partial void BeforePawSettings();
  partial void FieldsUpdated();
  bool isolated;
+ static readonly int[] Buffers=[60,120,300,0];
+ void ShowRetention(){
+  bool full=BufferTime.SelectedIndex==3;
+  RetentionNotice.Text=full?"保留完整录屏和成片，磁盘空间不足时会提前停录。":"未选片段会自动删除，无法恢复。重要挑战请选择「全程 + 原片」。";
+  Bar.ToolTip=full?"录制时保留全部视频块，停录后显示合成进度":"录制时显示回看缓存用量，停录后显示合成进度";
+ }
  void ConnectHotkeys(){
   if(hook!=null)return;
-  if(isolated){Keys.Text="Ctrl + F8  开始或停止      Ctrl + F9  保留近 30 秒";return;}
-  hwnd=new WindowInteropHelper(host).Handle;
-  if(hwnd==IntPtr.Zero)return;
-  hook=HwndSource.FromHwnd(hwnd);
-  hook.AddHook(Hotkey);
-  bool f8=RegisterHotKey(hwnd,81,0x4002,0x77),f9=RegisterHotKey(hwnd,82,0x4002,0x78);
-  Keys.Text=(f8?"Ctrl + F8  开始或停止":"开始快捷键已被占用")+"      "+(f9?"Ctrl + F9  保留近 30 秒":"保留快捷键已被占用");
+  if(!isolated){
+   hwnd=new WindowInteropHelper(host).Handle;
+   if(hwnd==IntPtr.Zero)return;
+   hook=HwndSource.FromHwnd(hwnd);
+   hook.AddHook(Hotkey);
+  }
+  string Register(int id,int fn){
+   uint key=(uint)(0x6f+fn);
+   if(isolated||RegisterHotKey(hwnd,id,0x4002,key))return $"Ctrl + F{fn}";
+   return RegisterHotKey(hwnd,id,0x4006,key)?$"Ctrl + Shift + F{fn}":"";
+  }
+  toggleKey=Register(81,8);
+  string pinKey=Register(82,9),stateKey=Register(83,10);
+  Keys.Text=(toggleKey==""?"开始键被占用":toggleKey+" 开停")+"    "+
+   (pinKey==""?"标记键被占用":pinKey+" 保留 30 秒")+"    "+(stateKey==""?"状态键被占用":stateKey+" 查状态");
+  Keys.ToolTip="游戏内首次开始时，8 秒内再按一次开停键确认。若快捷键被占用，请关闭其他越刺窗口后重新进入实时剪辑页。";
+  if(toggleKey!="Ctrl + F8"||pinKey!="Ctrl + F9"||stateKey!="Ctrl + F10")
+   Status.Text="部分快捷键已被占用，请按下方显示的组合键操作。请勿同时开启多个越刺录制窗口。";
  }
  void DisconnectHotkeys(){
+  feedback?.Dispose();feedback=null;
   if(hook==null)return;
-  UnregisterHotKey(hwnd,81);UnregisterHotKey(hwnd,82);
+  UnregisterHotKey(hwnd,81);UnregisterHotKey(hwnd,82);UnregisterHotKey(hwnd,83);
   if(!hook.IsDisposed)hook.RemoveHook(Hotkey);
   hook=null;hwnd=IntPtr.Zero;
  }
  internal bool RequestClose(){
   if(busy){closing=true;Stop();return false;}
+  CancelGate("已取消待录。",true);
+  ClearGate();
   var opt=Current();
   if(CaptureJson(opt)!=savedSettings)SaveOptions(opt);
   DisconnectHotkeys();return true;
  }
  void InitializePanel(Window window,string preferencesPath,ExportPreferences? defaults=null){
   host=window;prefs=Path.GetFullPath(preferencesPath);shared=defaults;
+  if(isolated)Games=new(()=>IntPtr.Zero,_=>null,()=>[]);
+  watchGame.Tick+=WatchGame;
   if(defaults!=null&&!File.Exists(prefs)){
    if(defaults.CustomFolder&&Directory.Exists(defaults.Folder))output=defaults.Folder;
    Audio.IsChecked=defaults.Audio||defaults.Remix;
@@ -68,8 +90,10 @@ public partial class PanelWindow {
     if(Directory.Exists(p.Output))output=p.Output;
     Profile.SelectedValue=p.Cpu?"cpu":p.Fps switch{30=>"30",60=>"60",_=>"50"};
     RestoreLegacyCuts(p);
-    BufferTime.SelectedIndex=p.Buffer==300?2:p.Buffer==60?0:1;
+    int index=Array.IndexOf(Buffers,p.Buffer);
+    BufferTime.SelectedIndex=index<0?1:index;
     Audio.IsChecked=p.Audio;Remix.IsChecked=p.Remix;
+    ShowIndicator.IsChecked=p.Indicator;PlayCues.IsChecked=p.Cues;
     paws=p.Paws??new();
     if(File.Exists(p.Music))music=p.Music;
    }
@@ -80,7 +104,8 @@ public partial class PanelWindow {
    catch{Status.Text="本地按键猫皮肤不可用，暂用内置款。可在「键位与预览」重新选择 config.json。";}
   }
   savedSettings=CaptureJson(Current());
-  BufferTime.SelectionChanged+=(_,_)=>skipWarning=false;
+  ShowRetention();
+  BufferTime.SelectionChanged+=(_,_)=>{skipWarning=false;CancelGate("回看缓存已更改，请重新确认。");ShowRetention();};
  }
  internal static string FormatClock(double seconds){
   var elapsed=TimeSpan.FromSeconds(seconds);
@@ -90,7 +115,8 @@ public partial class PanelWindow {
   var mode=Profile.SelectedValue as string;
   var fps=mode switch{"30" or "cpu"=>30,"60"=>60,_=>50};
   var cuts=snapshot??RecordingCuts();
-  return new(output,fps,new[]{60,120,300}[BufferTime.SelectedIndex],Audio.IsChecked==true,cuts.Rules.Tail,mode=="cpu",cuts.Layout,music,Remix.IsChecked==true,paws);
+  return new(output,fps,Buffers[BufferTime.SelectedIndex],Audio.IsChecked==true,cuts.Rules.Tail,mode=="cpu",cuts.Layout,music,Remix.IsChecked==true,paws,
+   ShowIndicator.IsChecked==true,PlayCues.IsChecked==true);
  }
  void SaveOptions(Options opt){
   var temp=prefs+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -126,10 +152,10 @@ public partial class PanelWindow {
   Song.Text=music==""?"仅还原跳跃和存档音效":Path.GetFileName(music);
   FieldsUpdated();
  }
- void Refresh(){List<Target> list=isolated?[]:Target.Find();Targets.ItemsSource=list;Targets.SelectedIndex=list.Count>0?0:-1;
-  if(list.Count==0)Status.Text="未发现游戏，请启动游戏后点刷新。";
-  else if(list.Count>1)Status.Text="检测到多个游戏窗口。可在游戏中按开始快捷键，自动选择当前游戏。";
-  else Status.Text="进入关卡后开始。请显示左上角死亡次数和 X、Y 坐标。";
+ void Refresh(){var list=Games.List();Targets.ItemsSource=list;Targets.SelectedIndex=list.Count>0?0:-1;
+  if(list.Count==0)Status.Text="可先点「回游戏开录」，再启动游戏。也可以启动后点刷新。";
+  else if(list.Count>1)Status.Text="检测到多个游戏窗口。点「回游戏开录」，再切回要录的那个。";
+  else Status.Text="全屏时请点「回游戏开录」。保持死亡数和 X、Y 坐标可见。";
  }
  void RefreshTargets(object sender,RoutedEventArgs e)=>Refresh();
  void AudioClick(object sender,RoutedEventArgs e)=>UpdateFields();
@@ -150,68 +176,116 @@ public partial class PanelWindow {
   if(session==null||!Pin.IsEnabled||stopped)return;
   if(!session.Mark())return;
   lastMark=DateTime.UtcNow;Status.Text="已标记近 30 秒，停止时一起合成。";
+  Notify(CaptureSignal.Marked);
  }
  IntPtr Hotkey(IntPtr window,int msg,IntPtr w,IntPtr l,ref bool handled){
-  if(msg==0x312){
-   if(confirming||(!busy&&(!host.IsEnabled||!IsEnabled||!IsWindowEnabled(hwnd))))return IntPtr.Zero;
-   if((int)w==81){
-    if(!busy){
-     var list=Target.Find();var fg=GetForegroundWindow();
-     var target=list.FirstOrDefault(t=>t.Hwnd==fg);
-     if(target==null&&fg!=hwnd){Status.Text="请在游戏或越刺窗口里使用开始快捷键。";return IntPtr.Zero;}
-     if(target!=null){Targets.ItemsSource=list;Targets.SelectedItem=target;}
-    }
-    ToggleClick(this,new());handled=true;
-   }else if((int)w==82){Mark(this,new());handled=true;}
+  if(msg!=0x312||(int)w is <81 or >83)return IntPtr.Zero;
+  handled=true;
+  if(confirming||!busy&&!Interactive)return IntPtr.Zero;
+  var fg=Games.Current();
+  if((int)w==83){ShowState(fg);return IntPtr.Zero;}
+  if((int)w==82){
+   if(Pin.IsEnabled)Mark(this,new());else ShowState(fg);
+   return IntPtr.Zero;
+  }
+  if(busy){
+   if(stopped)ShowState(fg);else Stop();
+  }else if(gate.Armed){
+   if(gate.Expired(Environment.TickCount64,fg))CancelGate("等待超时，未开始录制。");
+   else if(Games.Resolve(fg) is { Active:true } active)StartForeground(active);
+   else CancelGate("已取消待录。");
+  }else if(fg==hwnd&&fg!=IntPtr.Zero)ToggleClick(this,new());
+  else if(Games.Resolve(fg) is {Active:true} target)GameShortcut(target);
+  else{
+   CancelGate("未确认，已取消录制请求。",true);
+   Status.Text="请在游戏或越刺窗口里使用开始快捷键。";
+   Notify(CaptureSignal.Failed,target:IntPtr.Zero);
   }
   return IntPtr.Zero;
  }
- void Stop(){
+ void Stop(string reason=""){
+  if(stopped)return;
   stopped=true;Pin.IsEnabled=Toggle.IsEnabled=false;Badge.Text="●  收尾中";Toggle.Content="正在收尾…";
+  if(reason.Length>0){
+   Status.Text=reason;
+   Notify(CaptureSignal.Failed,reason);
+  }else Notify(CaptureSignal.Finishing);
  }
- // Both Ctrl+F8 and the start button reach this gate before creating any capture files.
- bool ConfirmStart(int seconds){
+ bool ApproveButton(bool arm){
   if(skipWarning)return true;
   confirming=true;
   try{
-   var dialog=new RecordingWarning(host,seconds);
-   if(dialog.ShowDialog()!=true)return false;
+   var dialog=new RecordingWarning(host,Buffers[BufferTime.SelectedIndex],arm);
+   if(dialog.ShowDialog()!=true){Status.Text="已取消，本次没有开始录制。";return false;}
    skipWarning=dialog.SkipUntilExit.IsChecked==true;
    return true;
-  }finally{confirming=false;}
+  }catch(Exception ex){Status.Text="无法显示录制提醒，未开始录制。"+ex.Message;return false;}
+  finally{confirming=false;}
  }
- async void ToggleClick(object sender,RoutedEventArgs e){
+ void ToggleClick(object sender,RoutedEventArgs e){
   if(busy){Stop();return;}
+  if(gate.Armed){CancelGate("已取消待录。");return;}
   if(confirming||!Toggle.IsEnabled)return;
-  if(Targets.SelectedItem is not Target target||!target.Active){Refresh();Status.Text="请恢复游戏窗口，刷新并选中要录制的游戏。";return;}
-  CutProfile cuts; Options opt;
+  CancelGate("已取消快捷键请求。",true);
+  if(Targets.SelectedItem is not Target {Active:true} target){
+   ArmClick(sender,e);return;
+  }
+  if(ApproveButton(false))BeginCapture(target,false);
+ }
+ void ProgressReport(Session owner,Options opt,Report r){
+  if(!busy||session!=owner)return;
+  if(r.Phase==CapturePhase.Ended){Stop(r.Status);return;}
+  bool exporting=r.Progress.HasValue;
+  if(exporting&&!stopped)Stop();
+  if(!stopped){
+   if(!receiving&&r.Phase==CapturePhase.Connected){
+    receiving=true;Pin.IsEnabled=true;Badge.Text="●  采集中";
+    Notify(CaptureSignal.Recording);
+   }
+   if(receiving&&r.Phase==CapturePhase.Block){
+    if(r.HudValid&&missingHud>=2)Notify(CaptureSignal.Recording,audible:false);
+    missingHud=r.HudValid?0:missingHud+1;
+    if(missingHud==2)Notify(CaptureSignal.NoHud);
+   }
+  }else if(!exporting)return;
+  Clock.Text=FormatClock(r.Time);
+  Counters.Text=$"{r.Deaths}   /   {r.Saves}";
+  Bar.IsIndeterminate=opt.Buffer==0&&!exporting;
+  Bar.Value=100*Math.Clamp(r.Progress??(opt.Buffer==0?0:r.Time/opt.Buffer),0,1);
+  if(exporting||DateTime.UtcNow-lastMark>TimeSpan.FromSeconds(3))
+   Status.Text=exporting||opt.Buffer==0?r.Status:r.Status+$"    ·    已回收 {r.Removed*4} 秒";
+ }
+ async void BeginCapture(Target target,bool inGame){
+  if(busy||confirming)return;
+  captureHandle=target.Hwnd;
   try{
-   cuts=RecordingCuts();
-   opt=Current(cuts);
-   if(!ConfirmStart(opt.Buffer)){Status.Text="已取消，本次没有开始录制。";return;}
-  }catch(Exception ex){Status.Text="无法显示录制提醒，未开始录制。"+ex.Message;return;}
-  if(!target.Active){Status.Text="未开始录制。请恢复游戏窗口并重新选择。";return;}
-  try{
+   if(!target.Active||inGame&&Games.Current()!=target.Hwnd)
+    throw new InvalidOperationException("游戏窗口已切换，请回到游戏再开始。");
+   var cuts=RecordingCuts();var opt=Current(cuts);
    Directory.CreateDirectory(output);
    SaveOptions(opt);
    if(new DriveInfo(Path.GetPathRoot(output)!).AvailableFreeSpace<2L*1024*1024*1024)throw new Exception("请换到至少剩余 2 GB 的磁盘。");
-   busy=true;stopped=false;lastMark=default;SettingsCard.IsEnabled=false;Toggle.Content="停止并生成视频";CaptureChanged(true);
+   busy=true;stopped=false;receiving=false;missingHud=0;lastMark=default;
+   UpdateActions();
    Clock.Text="00:00:00";Bar.Value=0;Counters.Text="0   /   0";Status.Text="正在连接游戏窗口，请不要最小化游戏。";Badge.Text="●  连接中";
-   var live=new Session(opt,r=>Dispatcher.InvokeAsync(()=>{
-    if(!busy)return;bool exporting=r.Progress.HasValue;
-    if(exporting&&!stopped)Stop();
-    if(!stopped){Badge.Text="●  采集中";Pin.IsEnabled=true;}
-    Clock.Text=FormatClock(r.Time);
-    Counters.Text=$"{r.Deaths}   /   {r.Saves}";
-    Bar.Value=100*Math.Clamp(r.Progress??(r.Time/opt.Buffer),0,1);
-    if(exporting||DateTime.UtcNow-lastMark>TimeSpan.FromSeconds(3))
-     Status.Text=exporting?r.Status:r.Status+$"    ·    已回收 {r.Removed*4} 秒";
-   }),shared,cuts);
+   Notify(CaptureSignal.Connecting,audible:false);
+   Session? live=null;
+   live=new Session(opt,r=>Dispatcher.InvokeAsync(()=>ProgressReport(live!,opt,r)),shared,cuts);
    session=live;
    var result=await Task.Run(()=>live.Live(target,()=>stopped,default));
-   Bar.Value=100;Badge.Text="●  已保存";Status.Text=($"{result.Count} 段   ·   {result.Saved:F2} 秒   ·   {Path.GetFileName(result.Path)}\n"+result.Note).TrimEnd();
+   Bar.Value=100;Badge.Text=result.Count>0?"●  已保存":"●  已保存 · 未剪辑";
+   Status.Text=result.Count>0?($"{result.Count} 段   ·   {result.Saved:F2} 秒   ·   {Path.GetFileName(result.Path)}\n"+result.Note).TrimEnd():
+    $"{result.SavedLabel}。{result.Note}\n点「打开目录」找到 {Path.GetFileName(result.Path)}，可导入越刺剪辑台。";
    MovieSaved(result);
-  }catch(Exception ex){Badge.Text="●  已停止";Status.Text=ex.Message+(session!=null?"\n缓存目录  "+session.Folder:"");}
-  finally{session=null;busy=false;Pin.IsEnabled=false;Toggle.IsEnabled=true;SettingsCard.IsEnabled=true;Toggle.Content="开始实时剪辑";CaptureChanged(false);if(closing)host.Close();}
+   Notify(CaptureSignal.Saved,result.SavedLabel);
+  }catch(Exception ex){
+   Badge.Text="●  已停止";
+   Status.Text=ex.Message+(session?.OriginalPath is string path?"\n已保存原片  "+path:"")+(session!=null?"\n缓存目录  "+session.Folder:"");
+   Notify(CaptureSignal.Failed,receiving?"录制或合成异常，请检查越刺":"未能开录，请检查越刺");
+  }
+  finally{
+   Bar.IsIndeterminate=false;session=null;busy=false;receiving=false;Pin.IsEnabled=false;
+   UpdateActions();if(closing)host.Close();
+  }
  }
 }

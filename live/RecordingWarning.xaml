@@ -20,22 +20,22 @@
      <Path Width="26" Height="24" Stretch="Uniform" Stroke="{DynamicResource ReviewText}" StrokeThickness="2"
        StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,11,0" VerticalAlignment="Center"
        Data="M12 2 L23 22 H1 Z M12 9 V14 M12 18 V18.2"/>
-     <TextBlock Text="实时剪辑不会备份完整录像" TextWrapping="Wrap" FontWeight="Bold" FontSize="20"/>
+     <TextBlock Name="Heading" Text="当前设置不会保留完整录像" TextWrapping="Wrap" FontWeight="Bold" FontSize="20"/>
     </DockPanel>
     <TextBlock Name="Risk" TextWrapping="Wrap" LineHeight="24" Foreground="{DynamicResource ReviewText}" FontWeight="SemiBold"
       Text="识别出错时，通关片段也可能被自动删除。已删除的内容无法恢复。"/>
     <Border Background="{DynamicResource CardFill}" CornerRadius="12" Margin="0,14,0,14" Padding="16,12">
      <StackPanel>
       <TextBlock TextWrapping="Wrap" LineHeight="24">
-       <Run Text="录制中" FontWeight="Bold"/><Run Text="　超出"/><Run Name="BufferSeconds" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><Run Text="回看范围的未选片段会自动删除。"/>
+       <Run Text="录制中" FontWeight="Bold"/><Run Name="During" Text="　超出"/><Run Name="BufferSeconds" FontWeight="Bold" Foreground="{DynamicResource Accent}"/><Run Name="Expiration" Text="回看范围的未选片段会自动删除。"/>
       </TextBlock>
       <TextBlock TextWrapping="Wrap" LineHeight="24" Margin="0,6,0,0">
-       <Run Text="停录后" FontWeight="Bold"/><Run Text="　成片保存成功后，越刺会清理剩余缓存。"/>
+       <Run Text="停录后" FontWeight="Bold"/><Run Name="After" Text="　检测到可能漏剪时会另存补剪素材，随后清理剩余缓存。"/>
       </TextBlock>
      </StackPanel>
     </Border>
-    <TextBlock Text="重要挑战请用其他工具完整录屏，再导入越刺剪辑。" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="24"/>
-    <TextBlock Text="Ctrl + F9 只能标记最近 30 秒，不能代替完整备份。" TextWrapping="Wrap" FontSize="13" LineHeight="22"
+    <TextBlock Name="Advice" Text="重要挑战请取消，改选「回看缓存」里的「全程 + 原片」。" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="24"/>
+    <TextBlock Name="Hint" Text="Ctrl + F9 只能标记最近 30 秒，不能代替完整备份。" TextWrapping="Wrap" FontSize="13" LineHeight="22"
       Foreground="{DynamicResource Dim}" Margin="0,4,0,0"/>
    </StackPanel>
   </ScrollViewer>

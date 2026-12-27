@@ -35,8 +35,8 @@
          <Grid Width="14" Height="14"><Ellipse Stroke="{DynamicResource Accent}" StrokeThickness="1.5"/><Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}"/></Grid>
          <TextBlock Margin="9,0,0,0" Text="游戏窗口采集" FontWeight="SemiBold" Foreground="{DynamicResource SmallHead}"/>
         </StackPanel>
-        <TextBlock Text="实时剪辑" FontFamily="{DynamicResource HeaderFont}" FontSize="44" FontWeight="Bold" Margin="-2,11,0,11" Foreground="{DynamicResource SmallHead}"/>
-        <TextBlock Text="在游戏里开始录制，&#10;停录后自动拼接保留片段。" LineHeight="25" FontSize="15" Foreground="{DynamicResource SmallHead}"/>
+        <TextBlock Name="CaptureTitle" Text="实时剪辑" FontFamily="{DynamicResource HeaderFont}" FontSize="44" FontWeight="Bold" Margin="-2,11,0,11" Foreground="{DynamicResource SmallHead}"/>
+        <TextBlock Name="CaptureHint" Text="全屏先点「回游戏开录」，&#10;切回游戏即可自动开始。" LineHeight="25" FontSize="15" Foreground="{DynamicResource SmallHead}"/>
        </StackPanel>
       </Viewbox>
      </Grid>
@@ -67,8 +67,9 @@
        <TextBlock Name="Status" TextWrapping="Wrap" LineHeight="21" Foreground="{DynamicResource State}"/>
       </ScrollViewer>
       <DockPanel Name="SavedRow" Visibility="Collapsed" Margin="0,12,0,0">
+       <Button DockPanel.Dock="Right" Name="RetryCut" Click="ContinueEdit" Visibility="Collapsed" Foreground="{DynamicResource Accent}" Padding="14,7" Margin="8,0,0,0" Content="一键重剪" ToolTip="自动定位游戏数字，重新分析保存的录像。开启自动导出时另存成片，保留原录像。"/>
        <Button DockPanel.Dock="Right" Name="EditResult" Click="ContinueEdit" Foreground="{DynamicResource Accent}" Padding="14,7" Margin="8,0,0,0" Content="带切点继续编辑" ToolTip="使用已生成的 MP4，保留本次切点，不再自动分析或导出"/>
-       <Button DockPanel.Dock="Right" Click="PlayResult" Padding="12,7" Content="播放成片"/>
+       <Button DockPanel.Dock="Right" Name="PlayLatest" Click="PlayResult" Padding="12,7" Content="播放成片"/>
        <TextBlock Name="LatestFile" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Subtle}" FontSize="12" Margin="0,0,9,0"/>
       </DockPanel>
      </StackPanel>
@@ -99,8 +100,13 @@
       </StackPanel>
       <StackPanel Grid.Column="2">
        <TextBlock Text="回看缓存" Style="{StaticResource CaptionText}"/>
-       <ComboBox Name="BufferTime" Height="36" SelectedIndex="1"><ComboBoxItem>60 秒</ComboBoxItem><ComboBoxItem>120 秒</ComboBoxItem><ComboBoxItem>300 秒</ComboBoxItem></ComboBox>
+       <ComboBox Name="BufferTime" Height="36" SelectedIndex="1"><ComboBoxItem>60 秒</ComboBoxItem><ComboBoxItem>120 秒</ComboBoxItem><ComboBoxItem>300 秒</ComboBoxItem><ComboBoxItem ToolTip="保留完整录屏供重新剪辑。占用更多磁盘空间。">全程 + 原片</ComboBoxItem></ComboBox>
       </StackPanel>
+     </Grid>
+     <Grid Margin="0,2,0,14">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <CheckBox Name="ShowIndicator" IsChecked="True" Content="游戏内计时" Style="{StaticResource Switch}" ToolTip="游戏右上角显示录制状态，不写入越刺录制的画面。部分独占全屏游戏可能遮挡提示。"/>
+      <CheckBox Grid.Column="2" Name="PlayCues" IsChecked="True" Content="录制提示音" Style="{StaticResource Switch}" ToolTip="开始采集响两声，停止响一声长音，异常响三声。提示音不会混入游戏声。"/>
      </Grid>
      <Button Name="SharedLink" Click="OpenSharedSettings" Padding="12,9" BorderBrush="{DynamicResource SampleEdge}" Background="{DynamicResource SampleBg}" ToolTip="点此调整识别和裁剪，导入录屏与实时录制共用">
       <Grid Width="278">
@@ -138,22 +144,23 @@
      <local:Inlay Kind="Rule" Height="11" Margin="0,10"/>
      <DockPanel>
       <Button DockPanel.Dock="Right" Click="ChooseFolder" Padding="10,6" Content="更改目录"/>
-      <TextBlock Text="成片与缓存" Style="{StaticResource Subhead}" VerticalAlignment="Center"/>
+      <TextBlock Text="成片、原片与缓存" Style="{StaticResource Subhead}" VerticalAlignment="Center"/>
      </DockPanel>
      <TextBlock Name="Folder" Foreground="{DynamicResource Dim}" TextTrimming="CharacterEllipsis" Margin="0,7,0,8" FontSize="12"/>
-     <TextBlock Style="{StaticResource Note}" LineHeight="20" Text="每 4 秒分析一次。请保持游戏窗口展开，并显示死亡数和坐标。超出回看范围的未选片段会自动删除。"/>
+     <TextBlock Style="{StaticResource Note}" LineHeight="20" Text="每 4 秒分析一次。请保持游戏窗口展开，并显示死亡数和坐标。"/>
     </StackPanel>
    </ScrollViewer>
   <DockPanel Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Center">
-   <Button Name="Toggle" DockPanel.Dock="Right" Width="188" Height="48" Style="{StaticResource Primary}" FontSize="15" Content="开始实时剪辑" Click="ToggleClick"/>
-   <Button Name="Pin" DockPanel.Dock="Right" Height="46" IsEnabled="False" Margin="0,0,12,0" Content="保留近 30 秒" Click="Mark"/>
+   <Button Name="Toggle" DockPanel.Dock="Right" Width="166" Height="48" Style="{StaticResource Primary}" FontSize="15" Content="开始实时剪辑" Click="ToggleClick"/>
+   <Button Name="Arm" DockPanel.Dock="Right" Height="46" Margin="0,0,12,0" Padding="14,6" Foreground="{DynamicResource TabSelected}" FontWeight="SemiBold" Content="回游戏开录" Click="ArmClick" ToolTip="提前确认后，2 分钟内切回要录的游戏就会自动开始。也可以先启动待录，再打开游戏。"/>
+   <Button Name="Pin" DockPanel.Dock="Right" Height="46" IsEnabled="False" Visibility="Collapsed" Margin="0,0,12,0" Content="保留近 30 秒" Click="Mark"/>
    <Button DockPanel.Dock="Right" Height="46" Content="打开目录" Margin="0,0,12,0" Click="Reveal"/>
    <StackPanel VerticalAlignment="Center" Margin="2,0,14,0">
     <DockPanel Name="LossWarning" Margin="0,0,0,6">
      <Path Width="16" Height="15" Stretch="Uniform" Stroke="{DynamicResource ReviewText}" StrokeThickness="1.6" StrokeLineJoin="Round"
        StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,7,0" VerticalAlignment="Center"
        Data="M8 1 L15 14 H1 Z M8 6 V9 M8 11.5 V11.6"/>
-     <TextBlock Text="未选片段会自动删除，无法恢复。重要挑战请另行录屏。" TextWrapping="Wrap" FontWeight="SemiBold"
+     <TextBlock Name="RetentionNotice" TextWrapping="Wrap" FontWeight="SemiBold"
        Foreground="{DynamicResource ReviewText}"/>
     </DockPanel>
     <TextBlock Name="Keys" TextWrapping="Wrap" Foreground="{DynamicResource Tint}"/>

@@ -191,30 +191,23 @@ public partial class MainWindow : Window
             if(width>0)x+=width+6;
         }
     }
-    void InspectTime(object sender, MouseEventArgs e)
-    {
-        if (video==null || Track.ActualWidth<=0) return;
-        double x=Math.Clamp(e.GetPosition(Track).X,0,Track.ActualWidth);
-        double at=video.Seconds*x/Track.ActualWidth;
-        int index=clips.FindIndex(c=>c.Source==source && c.Start<=at && at<c.End);
-        HoverStamp.Text = Cut.Stamp(at)+(index<0?"":$"  ·  片段 {index+1}  "+(clips[index].Keep?"保留":"跳过"));
-        TimeHint.Visibility=Visibility.Visible;
-        TimeHint.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-        double w=TimeHint.DesiredSize.Width;
-        Canvas.SetLeft(TimeHint,Math.Clamp(x+7-w/2,0,Math.Max(0,Track.ActualWidth+14-w)));
-    }
-    void HideTime(object s,MouseEventArgs e) => TimeHint.Visibility=Visibility.Collapsed;
     bool closing;
     void FrameArt(object sender, SizeChangedEventArgs e) => FitCover();
     bool Busy => job != null || loadingSample;
-    Settings Options => new(Score.Value / 100, Math.Round(Radius.Value,2), Math.Round(Pad.Value,2), Math.Round(Minimum.Value,2), Tail.IsChecked == true, Audio.IsChecked == true, Coords.IsChecked == true);
+    Settings Options => new(Score.Value / 100, Math.Round(Radius.Value,2), Math.Round(Pad.Value,2), Math.Round(Minimum.Value,2),
+        Tail.IsChecked == true, Audio.IsChecked == true, Coords.IsChecked == true, MenuSeconds: Math.Round(MenuSeconds.Value,1));
     void SliderChange(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if(!IsInitialized)return;
         CutsChanged();
         if(sender is Slider s && s.IsVisible && Motion.Enabled)
         {
-            TextBlock value=s==Score ? ScoreVal : s==Radius ? RadVal : s==Pad ? PadVal : MinVal;
+            var value=s.Name switch
+            {
+                nameof(Score)=>ScoreVal, nameof(Radius)=>RadVal, nameof(Pad)=>PadVal,
+                nameof(MenuSeconds)=>MenuVal, nameof(Minimum)=>MinVal, _=>null
+            };
+            if(value==null)return;
             value.RenderTransformOrigin=new Point(.5,.5);
             var scale=new ScaleTransform();value.RenderTransform=scale;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty,Motion.Ease(1.15,1,220));
@@ -230,7 +223,8 @@ public partial class MainWindow : Window
             (true,false) => "仅用存档音效",
             _ => "已关闭辅助识别"
         };
-        Summary1.Text = $"存档后 +{Pad.Value:0.00} 秒";
+        MenuVal.Text = MenuSeconds.Value == 0 ? "关" : $"{MenuSeconds.Value:0.0} 秒";
+        Summary1.Text = $"存档后 +{Pad.Value:0.00} 秒 · " + (MenuSeconds.Value == 0 ? "短菜单已关" : $"短菜单 ≤{MenuVal.Text}");
         Summary2.Text = (Fast.IsChecked==true ? "快速" : "精确") + " · " + (Cache.IsChecked==true?"复用缓存":"重新扫描");
         SoundTools.IsEnabled = Audio.IsChecked == true;
         SoundTools.Opacity = SoundTools.IsEnabled ? 1 : .43;
@@ -335,8 +329,13 @@ public partial class MainWindow : Window
     void NudgeDown(object sender, RoutedEventArgs e) => Nudge(sender,-1);
     void ResetValue(object sender, MouseButtonEventArgs e)
     {
-        if(e.ClickCount==2 && sender is TextBlock {Tag: Slider s})
-            s.Value=s == Score ? 75 : s == Radius ? .72 : s == Pad ? .23 : .65;
+        if(e.ClickCount!=2 || sender is not TextBlock {Tag: Slider s})return;
+        var defaults=new Settings();
+        s.Value=s.Name switch
+        {
+            nameof(Score)=>defaults.Threshold*100, nameof(Radius)=>defaults.Radius, nameof(Pad)=>defaults.Pad,
+            nameof(MenuSeconds)=>defaults.MenuSeconds, nameof(Minimum)=>defaults.Minimum, _=>s.Value
+        };
     }
     void StatusText(string t)
     {
@@ -368,7 +367,7 @@ public partial class MainWindow : Window
         Export.IsEnabled = Sequence.IsEnabled = !Busy && clips.Any(c => c.Keep);
         Folder.IsEnabled = output != null;
         Seek.IsEnabled = Play.IsEnabled = video != null && (!prefs.Remix || !Busy);
-        Add.IsEnabled = !watching && !Busy && video != null; InMark.IsEnabled = OutMark.IsEnabled = !watching && !Busy && Rows.SelectedIndex >= 0;
+        TimelineButtons();
     }
     async Task Work(Func<CancellationToken, Task> f)
     {
@@ -377,7 +376,7 @@ public partial class MainWindow : Window
         bool failed = false;
         try { await f(job.Token); Bar.Value = 1; }
         catch (Exception ex) when (job.IsCancellationRequested || ex is OperationCanceledException) { StatusText("已取消，原视频未改动。"); Bar.Value = 0; }
-        catch (Exception ex) { failed = true; StatusText(ex.Message); Bar.Value = 0; MessageBox.Show(this, ex.Message, "越刺 · 无法完成", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { failed = true; StatusText(ex.Message); Bar.Value = 0; if(liveSettingsPath==null)MessageBox.Show(this, ex.Message, "越刺 · 无法完成", MessageBoxButton.OK, MessageBoxImage.Warning); }
         finally
         {
             job.Dispose(); job = null;
@@ -454,7 +453,7 @@ public partial class MainWindow : Window
         Auto.IsChecked=prefs.Automatic;
         SequenceLabel.Text=prefs.Remix?"重配连播":"连播";
         Play.ToolTip=prefs.Remix?"从当前位置预览重配成片　空格":"播放 / 暂停　空格";
-        Sequence.ToolTip=prefs.Remix?"从头预览全部勾选片段和重配音":"按顺序连播勾选片段";
+        Sequence.ToolTip="从当前位置连播勾选片段，空白处从下一段开始，片尾后从头播放";
         Auto.ToolTip=prefs.CustomFolder ? "默认保存到 " + prefs.Folder : "默认保存在第一段录屏旁边";
         FormatText.Text=prefs.SizeLabel+"  ·  "+prefs.RateLabel;
         FormatButton.ToolTip="修改导出规格  ·  MP4 / H.264  ·  "+(prefs.Remix?"重配音":prefs.Audio?"保留原声":"静音");
@@ -501,10 +500,11 @@ public partial class MainWindow : Window
                 await Render(prefs.Destination(movies), token);
         });
     }
-    async Task ProcessFiles(Movie[] next, bool fresh, CancellationToken token)
+    async Task ProcessFiles(Movie[] next, bool fresh, CancellationToken token,bool recover=false)
     {
         var profile=CurrentCuts();
-        int index = profile.Layout;
+        // Retry against the saved file, without changing shared capture settings.
+        int index = recover ? 0 : profile.Layout;
         bool fast = profile.Fast, cache = profile.Cache;
         var opt = profile.Rules;
         var effect = profile.Effect;
@@ -539,18 +539,31 @@ public partial class MainWindow : Window
                     }
                 }
                 result[i] = scan;
-                bool earlier = i + 1 < next.Length;
-                var p = await Task.Run(() => scan.Edit(opt, earlier), token);
-                deaths += p.Deaths; sounds += p.Sounds;
-                edited.AddRange(p.Clips.Select(c => c with { Source = i, Multi = next.Length > 1 }));
                 elapsed += m.Seconds;
+            }
+            catch (FormatException) when (recover && !token.IsCancellationRequested)
+            {
+                StatusText("仍然看不清死亡数或坐标。录像已打开，可以直接拖动时间轴两端手动剪辑。");
+                return;
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 throw new Exception($"第 {i + 1} 段 · {file}\n{ex.Message}\n\n" + (next.Length > 1 ? "本次未合成。可在「多段合剪」中调整列表再试。" : "可更改剪辑参数后重新导入。"));
             }
         }
+        for (int i = 0; i < result.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var following = i + 1 < result.Length ? result[i + 1] : null;
+            var p = await Task.Run(() => result[i].Edit(opt, following != null, following), token);
+            deaths += p.Deaths; sounds += p.Sounds;
+            edited.AddRange(p.Clips.Select(c => c with { Source = i, Multi = next.Length > 1 }));
+        }
         token.ThrowIfCancellationRequested();
+        if(recover && !edited.Any(c=>c.Keep)){
+            StatusText("没有找到可保留的片段。已保留录像，可以拖动时间轴两端手动剪辑。");
+            return;
+        }
         var mode = !rebuild ? "参数重算" : result.All(t => t.FromCache) ? "复用缓存" : fast ? "快速识别" : "精确识别";
         timing = $"{mode} {sw.Elapsed.TotalSeconds:0.00} 秒";
         if (fresh)
@@ -558,11 +571,12 @@ public partial class MainWindow : Window
             ResetPlayer();
             useRecordedSound=false;UpdateExportUI();
         }
-        scans = result; movies = next; layout = index; appliedEffect = effect;
+        scans = result; movies = result.Select(s=>s.Video).ToArray(); layout = index; appliedEffect = effect;
+        if (movies.Any(m=>m.Stretched)) timing += "　·　已还原 16∶10";
         matchedAudio = opt.UseAudio; lastFast = fast; lastCache = cache;
         Deaths.Text = deaths.ToString(); SoundCount.Text = opt.UseAudio ? $"匹配存档音 {sounds} 次" : "已关闭存档音";
         SoundCount.ToolTip = timing;
-        clips = edited; dirty = false;
+        clips = edited; ClearEdits();
         switchPicker = true;
         SourcePicker.ItemsSource = movies.Select((m, i) => $"{i + 1:D2}   {Path.GetFileName(m.File)}").ToArray();
         switchPicker = false;
@@ -578,7 +592,7 @@ public partial class MainWindow : Window
         int omitted = Enumerable.Range(0, movies.Length).Count(n => !clips.Any(c => c.Keep && c.Source == n));
         string note = (uncheckedTails > 0 ? $"　·　{uncheckedTails} 段收尾待确认" : "") + (omitted > 0 ? $"　·　{omitted} 个文件未选中片段" : "");
         timing += note;
-        StatusText(first < 0 ? "没有勾选片段，请检查列表或调整参数。" : timing + "　·　可勾选片段或调整切点");
+        StatusText(first < 0 ? "没有勾选片段，请检查列表或调整参数。" : timing + "　·　拖两端裁剪 · 滚轮缩放 · 右键编辑");
     }
     async void Apply(object sender, RoutedEventArgs e)
     {
@@ -600,7 +614,7 @@ public partial class MainWindow : Window
     }
     void FocusSource(int index, double time)
     {
-        var m = movies[index]; bool change = index != source;
+        var m = movies[index]; bool change = index != source || video?.Stretched != m.Stretched;
         switchPicker = true;
         SourcePicker.Visibility = movies.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         FileLabel.Visibility = movies.Length > 1 ? Visibility.Collapsed : Visibility.Visible;
@@ -611,7 +625,8 @@ public partial class MainWindow : Window
             Fallback.Visibility = Visibility.Collapsed;
             Cover.Visibility = Visibility.Visible; CoverText.Text = "正在定位游戏画面…";
             FileLabel.Text = Path.GetFileName(m.File); FileLabel.ToolTip = SourcePicker.ToolTip = m.File;
-            Details.Text = $"{m.W} × {m.H}   ·   {m.Fps:0.##} fps   ·   {Cut.Stamp(m.Seconds)}";
+            Player.LayoutTransform = m.Stretched ? new ScaleTransform(1,m.DisplayHeight/(double)m.H) : Transform.Identity;
+            Details.Text = $"{m.W} × {m.DisplayHeight}   ·   {m.Fps:0.##} fps   ·   {Cut.Stamp(m.Seconds)}";
             updating = true; Seek.Maximum = m.Seconds; updating = false;
             Player.Source = new Uri(m.File); Player.Pause();
         }
@@ -636,6 +651,7 @@ public partial class MainWindow : Window
             opening = false;
             Player.IsMuted = watching;
             Cover.Visibility = Visibility.Collapsed;
+            if(playing)Start();
             return;
         }
         opening = false; Pause();
@@ -644,7 +660,7 @@ public partial class MainWindow : Window
     void Ended(object sender, RoutedEventArgs e)
     {
         if (!playing || opening) return;
-        if (sequence && preview >= 0) Advance(preview + 1); else Pause();
+        FinishPreview();
     }
     async void ChooseSound(object s, RoutedEventArgs e)
     {
@@ -671,27 +687,15 @@ public partial class MainWindow : Window
         double length = list.Sum(c => c.Length); Duration.Text = $"{(int)(length / 60):00}:{(int)(length % 60):00}";
         SetUI(); DrawTrack();
     }
-    void DrawTrack(object? sender = null, SizeChangedEventArgs? e = null)
-    {
-        Track.Children.Clear(); if (video == null) return;
-        double ratio = Track.ActualWidth / video.Seconds;
-        foreach (var c in clips.Where(c => c.Keep && c.Source == source))
-        {
-            bool current = ReferenceEquals(Rows.SelectedItem,c);
-            var rect = new Rectangle { Width = Math.Max(current ? 3 : 1.5, c.Length * ratio), Height = 16, RadiusX = 2, RadiusY = 2, Fill = current ? Palette.Get("ClipNow") : Accent, Opacity = current ? 1 : .84 };
-            Canvas.SetLeft(rect, ratio * c.Start); Track.Children.Add(rect);
-        }
-    }
-    void KeepClick(object sender, RoutedEventArgs e) { dirty = true; LeaveWatch(true); Pause(); Summarize(); }
     void SelectClip(object s, SelectionChangedEventArgs e)
     {
         if (updating) return;
         if(watching && Rows.SelectedItem is Cut target){
             var part=timeline.FirstOrDefault(x=>ReferenceEquals(x.Clip,target));
-            if(part!=null){MoveHead(part.Start);return;}
+            if(part!=null){RunWatch(false);MoveHead(part.Start);return;}
             LeaveWatch(false);
         }
-        if (Rows.SelectedItem is Cut c) { Pause(); FocusSource(c.Source, c.Start); preview = Rows.SelectedIndex; Rows.ScrollIntoView(c); }
+        if (Rows.SelectedItem is Cut c) { Pause(); FocusSource(c.Source, c.Start); Rows.ScrollIntoView(c); }
         SetUI();
     }
     void Pause() { RunWatch(false);playing = sequence = false; preview = -1; Player.Pause(); Play.Content = "\uE768"; }
@@ -707,6 +711,7 @@ public partial class MainWindow : Window
     }
     void SeekChanged(object s, RoutedPropertyChangedEventArgs<double> e)
     {
+        Track?.Follow(e.NewValue);
         if (!updating && video != null) { Pause(); Jump(e.NewValue); }
     }
     void Start()
@@ -722,8 +727,8 @@ public partial class MainWindow : Window
     {
         if (video == null) return;
         if(watching){RunWatch(!watchRunning);return;}
-        if(prefs.Remix){_=WatchMix(false);return;}
         if (playing) { Pause(); return; }
+        if(prefs.Remix && Rows.SelectedItem is not Cut {Keep:false}){_=WatchMix(false);return;}
         if (Seek.Value >= Seek.Maximum - .05) Jump(0);
         if (Rows.SelectedItem is Cut c)
         {
@@ -733,28 +738,19 @@ public partial class MainWindow : Window
         Start();
     }
     void TogglePreview(object s, MouseButtonEventArgs e) => PlayClick();
-    void PlaySequence(object s, RoutedEventArgs e) { if(prefs.Remix){_=WatchMix(true);return;}Pause(); sequence = true; Advance(0); }
-    void Advance(int from)
-    {
-        int i = clips.FindIndex(from, c => c.Keep);
-        if (i < 0) { Pause(); return; }
-        preview = i; updating = true; Rows.SelectedIndex = i; Rows.ScrollIntoView(clips[i]); updating = false;
-        FocusSource(clips[i].Source, clips[i].Start); Start();
-    }
     void Tick(object? s, EventArgs e)
     {
         if(watch!=null){
-            if(watchReady && watchRunning)DisplayTime(watch.Position.TotalSeconds);
+            if(watchReady && watchRunning)TickMix(watch.Position.TotalSeconds);
             return;
         }
         if (!playing || opening) return;
         double t = Player.Position.TotalSeconds;
-        updating = true; Seek.Value = t; Position.Text = Cut.Stamp(t); updating = false;
-        if (preview >= 0 && preview < clips.Count && t >= clips[preview].End - .015)
-        {
-            if (sequence) Advance(preview + 1); else Pause();
+        if (preview >= 0 && preview < clips.Count && t >= Math.Min(clips[preview].End-.015,Seek.Maximum-.025)){
+            FinishPreview();return;
         }
-        else if (t >= Seek.Maximum - .025) Pause();
+        updating = true; Seek.Value = t; Position.Text = Cut.Stamp(t); updating = false;
+        if (t >= Seek.Maximum - .025) Pause();
     }
     void PreviewFailed(object sender, ExceptionRoutedEventArgs e)
     {
@@ -763,10 +759,12 @@ public partial class MainWindow : Window
     }
     void KeyDownWindow(object s, KeyEventArgs e)
     {
+        if(Track.IsMouseCaptured){if(e.Key==Key.Escape)EndDrag(false);e.Handled=true;return;}
         if(e.Key==Key.L && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;ToggleLive(this,e);return;}
         if(e.Key==Key.OemComma && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;ShowPreferences(this,e);return;}
         if(InLive)return;
         if (video == null || e.OriginalSource is ComboBox || Status.IsKeyboardFocusWithin) return;
+        if (TimelineKey(e)) { e.Handled=true; return; }
         if (e.Key == Key.Space && e.OriginalSource is not CheckBox) { PlayClick(); e.Handled = true; }
         if (e.Key == Key.Left || e.Key == Key.Right)
         {
@@ -776,23 +774,6 @@ public partial class MainWindow : Window
             if (Params.Visibility == Visibility.Visible) return;
             Pause(); Jump(Seek.Value + (e.Key == Key.Left ? -1 : 1) / video.Fps); e.Handled = true;
         }
-    }
-    void TrimStart(object s, RoutedEventArgs e) => Trim(true);
-    void TrimEnd(object s, RoutedEventArgs e) => Trim(false);
-    void Trim(bool left)
-    {
-        int i = Rows.SelectedIndex; if (i < 0) return; var c = clips[i];
-        var next = left ? c with { Start = Seek.Value } : c with { End = Seek.Value };
-        if (next.Length < .08 || i > 0 && clips[i - 1].Source == source && clips[i - 1].End > next.Start || i + 1 < clips.Count && clips[i + 1].Source == source && clips[i + 1].Start < next.End) { StatusText("切点超出范围，请避开相邻片段，并保留至少 0.08 秒。"); return; }
-        clips[i] = next; dirty = true; Refresh(i); StatusText("已调整切点，点击导出生成新版。");
-    }
-    void AddClick(object s, RoutedEventArgs e)
-    {
-        double pos = Seek.Value;
-        int i = clips.TakeWhile(c => c.Source < source || c.Source == source && c.Start <= pos).Count();
-        double end = Math.Min(pos + 3, i < clips.Count && clips[i].Source == source ? clips[i].Start : Seek.Maximum);
-        if (i > 0 && clips[i - 1].Source == source && clips[i - 1].End > pos || end - pos < .08) { StatusText("请将时间线移到未保留的空白处。"); return; }
-        clips.Insert(i, new(pos, end, "手动补入") { Source = source, Multi = movies.Length > 1 }); dirty = true; Refresh(i); StatusText("已从当前位置补入片段，可用设为终点调整长度。");
     }
     async void Save(object s, RoutedEventArgs e)
     {
@@ -816,7 +797,7 @@ public partial class MainWindow : Window
         var key=options.Remix?PreviewPool.Fingerprint(movies,selected,options):null;
         output = await Task.Run(() => Media.Render(movies, selected, path, options, Report, token,info=>mixInfo=info+"　·　",null,t=>rendered=t), token);
         if(key!=null && rendered!=null)pool.Remember(output,options,key,rendered);
-        dirty = false; StatusText(timing + "　·　"+mixInfo+"导出完成　·　" + output);
+        savedRevision=revision;dirty = false; StatusText(timing + "　·　"+mixInfo+"导出完成　·　" + output);
         if(options.Reveal) OpenFolder(this,new RoutedEventArgs());
     }
     void OpenFolder(object s, RoutedEventArgs e)

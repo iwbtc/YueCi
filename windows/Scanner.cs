@@ -1,21 +1,105 @@
 namespace SpikeCut;
 static partial class Media
 {
-    internal static (int X,int Y,double Zoom) ResolveLayout(Movie m,int layout,CancellationToken ct) => layout switch
+    internal static (int Width,int Height) HudSize(Movie m,HudArea area) =>
+        (Even(m.H * area.Zoom * area.Wide * Reader.Width / 800), Even(m.H * area.Zoom * Reader.Height / 800));
+    internal static readonly string HudFilter = $"fps={Reader.Hz},scale={Reader.Width}:{Reader.Height}:flags=area,format=gray";
+    const int StatisticsTail = 8 * Reader.Hz;
+    // Keep the main high-speed decode cropped to the HUD. Only read the
+    // center of the screen where a plausible score overlay could start.
+    internal static IEnumerable<(int From, int To)> ResultWindows(List<Sample> frames)
     {
-        1 => (0, 0, 1d),
-        2 => (Even((m.W - m.H * 1.6) / 2), 0, 1d),
-        3 => (0, 0, m.W / (m.H * 1.6)),
+        for (int i = 0; i < frames.Count;)
+        {
+            if (frames[i].Count != -1) { i++; continue; }
+            int first = i, dim = 0;
+            while (i < frames.Count && frames[i].Count == -1)
+            {
+                if (frames[i].DimLevel > 0) dim++;
+                i++;
+            }
+            if (first < 3 || i - first < 2 || frames[first - 1].Count < 0 ||
+                frames[first - 2].Count == -1 || frames[first - 3].Count == -1) continue;
+            // A stationary zero-death HUD also appears in the level browser.
+            var last = frames[first - 1];
+            if (last.Count == 0 && last.Valid && first >= Reader.Hz)
+            {
+                int j = first - 2;
+                while (j >= 0 && frames[j].Count == 0 && last.Dist(frames[j]) < .05) j--;
+                if (j < first - Reader.Hz && (j < 0 || frames[j].Count == -1)) continue;
+            }
+            // Skip brief interruptions with a readable dim HUD and a return
+            // to the same attempt. Long or terminal gaps still get checked.
+            if (i < frames.Count && i - first < 2 * Reader.Hz && (i - first <= 10 || dim >= .4 * (i - first))
+                && frames[i].Count == frames[first - 1].Count) continue;
+            yield return (first, Math.Min(i, first + 5 * Reader.Hz));
+        }
+        // Challenge results can freeze the coordinates without hiding the
+        // HUD. Probe one stationary suffix after capture, never per block.
+        if (frames.Count == 0 || frames[^1].Count < 0 || !frames[^1].Valid) yield break;
+        var end = frames[^1];
+        int from = frames.Count - 1;
+        while (from > Math.Max(0, frames.Count - StatisticsTail) &&
+               frames[from - 1].Count == end.Count && frames[from - 1].Dist(end) < .08) from--;
+        if (frames.Count - from >= 6) yield return (from, frames.Count);
+    }
+    // A live capture can split a single panel across two files. Keep the
+    // original HUD until the last block confirms a run on the global clock.
+    internal static void ConfirmStatistics(List<Sample> frames)
+    {
+        for (int i = Math.Max(0, frames.Count - StatisticsTail); i < frames.Count;)
+        {
+            if (!frames[i].Result || frames[i].Count < 0) { i++; continue; }
+            int first = i++;
+            while (i < frames.Count && frames[i].Result && frames[i].Count >= 0) i++;
+            for (int j = first; j < i; j++)
+                frames[j] = i - first >= 3 ? new Sample(-1, -1, -1, 0, true) : frames[j] with { Result = false };
+        }
+    }
+    internal static void ReadResults(Movie m, double zoom, List<Sample> frames, int offset, int from, int to, CancellationToken ct, double wide=1, (int W,int H)? viewport=null)
+    {
+        int side = Even(m.H * zoom / 2);
+        int width = Even(side * wide);
+        if (side < 2 || width < 2 || side > m.H || width > m.W || to <= from) return;
+        bool statistics = frames[from].Count >= 0;
+        int start = Math.Max(offset, from - 2);
+        var (w,h) = viewport ?? (m.W,m.H);
+        var filter = $"fps={Reader.Hz},crop={width}:{side}:{Math.Max(0,(w-width)/2)}:{Math.Max(0,(h-side)/2)},scale=150:150:flags=area,format=gray";
+        try
+        {
+            Pipe(["-filter_threads","1","-ss",Num((start-offset)/(double)Reader.Hz),"-threads","4",
+                "-i",m.File,"-map","0:v:0","-an","-vf",filter,"-threads:v","1","-frames:v",(to-start).ToString(),
+                "-f","rawvideo","-"], stream =>
+            {
+                var gray = new byte[150 * 150];
+                for (int i = start; i < to && stream.ReadAtLeast(gray, gray.Length, false) == gray.Length; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (i >= from && (statistics ? ResultScreen.MatchStatistics(gray) : ResultScreen.Match(gray)))
+                        frames[i] = frames[i] with { Result = true };
+                }
+                return true;
+            }, ct);
+        }
+        catch (InvalidDataException) { ct.ThrowIfCancellationRequested(); } // Optional seek, keep HUD evidence on failure.
+        if (statistics && to == frames.Count) ConfirmStatistics(frames);
+    }
+    internal static HudArea ResolveLayout(Movie m,int layout,CancellationToken ct) => layout switch
+    {
+        1 => new(0, 0, 1d),
+        2 => new(Even((m.W - m.H * 1.6) / 2), 0, 1d),
+        3 => new(0, 0, m.W / (m.H * 1.6)),
         _ => Layout(m, ct)
     };
     // Split at whole seconds so both decoders share the same 30 Hz time grid.
-    static (List<Sample> frames, string label) Decode(Movie m, int layout, bool fast,
+    static (List<Sample> frames, string label, bool stretched) Decode(Movie m, int layout, bool fast,
         Action<double, string> progress, CancellationTokenSource signal)
     {
         var ct = signal.Token;
-        var (x, y, z) = ResolveLayout(m,layout,ct);
+        var area = ResolveLayout(m,layout,ct);
+        var (x, y, z, wide) = area;
         const int hz = Reader.Hz;
-        int width = Even(m.H * z * .25), height = Even(m.H * z * .26);
+        var (width, height) = HudSize(m, area);
         int cropR = m.W - width - x, cropB = m.H - height - y;
         if (cropR < 0 || cropB < 0) throw new Exception("这个画面比例无法按当前布局识别，请调整游戏布局。");
         bool gpu = m.Codec is "h264" or "hevc" or "av1";
@@ -58,7 +142,7 @@ static partial class Media
                 if (quick) args.AddRange(["-skip_frame", "noref"]);
             }
             args.AddRange(["-i",m.File,"-map","0:v:0","-an","-vf",(hw?"":$"crop={width}:{height}:{x}:{y},")+
-                    "fps=30,scale=200:208:flags=area,format=gray","-threads:v","1"]);
+                    HudFilter,"-threads:v","1"]);
             if (seconds > 0) args.AddRange(["-frames:v", (seconds * hz).ToString()]);
             args.AddRange(["-f", "rawvideo", "-"]);
             return Pipe(args, s =>
@@ -101,7 +185,10 @@ static partial class Media
         }
         if (frames.Count(q => q.Count >= 0 && q.Valid) < Math.Min(25, frames.Count * .4))
             throw new FormatException("找不到左上角的死亡次数与 X、Y 坐标。请在参数中选择对应布局，并确认录屏中显示了这些信息。");
-        return (frames, $"定位 {x}, {y}  ·  {z:P0}");
+        progress(.985, "正在检查通关界面");
+        foreach (var (from, to) in ResultWindows(frames))
+            ReadResults(m, z, frames, 0, from, to, ct, wide);
+        return (frames, $"定位 {x}, {y}  ·  {z:P0}" + (wide == 1 ? "" : "  ·  已还原 16∶10"), wide != 1);
     }
     public static List<(double, double)> MatchAudio(Movie m, SaveSample? effect, CancellationToken ct, bool cache)
     {
@@ -120,7 +207,7 @@ static partial class Media
     {
         using var signal = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = signal.Token;
-        var kind = $"frames-{layout}-{fast}-{Environment.ProcessorCount}";
+        var kind = $"frames-aspect-v4-{layout}-{fast}-{Environment.ProcessorCount}";
         var key = cache ? ScanCache.Key(m, kind) : null;
         var known = ScanCache.Frames(key, m);
         progress(0, known == null ? "定位游戏画面" : "复用本地识别结果");
@@ -132,13 +219,13 @@ static partial class Media
         }, token);
         try
         {
-            var (frames, label) = known == null ? Decode(m, layout, fast, progress, signal) : (known.Frames, known.Layout);
-            if (known == null && key != null && key == ScanCache.Key(m, kind)) ScanCache.SaveFrames(key, frames, label);
+            var (frames, label, stretched) = known == null ? Decode(m, layout, fast, progress, signal) : (known.Frames, known.Layout, known.Video.Stretched);
+            if (known == null && key != null && key == ScanCache.Key(m, kind)) ScanCache.SaveFrames(key, frames, label, stretched);
             if (!audio.IsCompleted) progress(.985, "正在匹配存档音");
             var sounds = audio.GetAwaiter().GetResult();
             ct.ThrowIfCancellationRequested();
             progress(.99, "识别完成，正在选取成功片段");
-            return new(m, frames, sounds, label) { FromCache = known != null };
+            return new(m with {Stretched=stretched}, frames, sounds, label) { FromCache = known != null };
         }
         finally
         {

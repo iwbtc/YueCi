@@ -8,4 +8,14 @@
  <item name="android:colorAccent">#096C60</item>
  <item name="android:fontFamily">sans</item>
 </style>
+<style name="YueInk" parent="@style/Theme">
+ <item name="android:colorAccent">#A34623</item>
+ <item name="android:statusBarColor">#FAF5ED</item>
+ <item name="android:navigationBarColor">#FAF5ED</item>
+</style>
+<style name="YueSummer" parent="@style/Theme">
+ <item name="android:colorAccent">#6545AD</item>
+ <item name="android:statusBarColor">#F7F5FF</item>
+ <item name="android:navigationBarColor">#F7F5FF</item>
+</style>
 </resources>

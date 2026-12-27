@@ -1,12 +1,21 @@
 global using System.Diagnostics;
 using System.Text.RegularExpressions;
 namespace SpikeCut;
-record Movie(string File, double Seconds, int W, int H, double Fps, bool Audio, string Codec);
+record Movie(string File, double Seconds, int W, int H, double Fps, bool Audio, string Codec)
+{
+    // Keep decoder dimensions separate from the aspect inferred from the game HUD.
+    public bool Stretched { get; init; }
+    public bool CropPadding { get; init; }
+    public int DisplayHeight => Stretched ? 2 * (int)Math.Round(W / 3.2) : H;
+}
+readonly record struct HudArea(int X, int Y, double Zoom, double Wide = 1);
 readonly record struct OverlayParts(int Width,int Height,int LabelWidth,int LabelHeight,int LabelX,int LabelY);
 record Scan(Movie Video, List<Sample> Frames, List<(double Time, double Score)> Sounds, string Layout)
 {
     public bool FromCache { get; init; }
-    public Plan Edit(Settings cfg, bool reviewTail = false) => Planner.Build(Frames, Sounds.Where(h => h.Score >= cfg.Threshold).Select(h => h.Time).ToList(), cfg, reviewTail);
+    public Plan Edit(Settings cfg, bool reviewTail = false, Scan? next = null) =>
+        Planner.Build(Frames, Sounds.Where(h => h.Score >= cfg.Threshold).Select(h => h.Time).ToList(), cfg,
+            reviewTail, next == null ? null : Planner.FirstPosition(next.Frames));
 }
 static partial class Media
 {
@@ -56,11 +65,15 @@ static partial class Media
     }
     static int Even(double v) => Math.Max(0, 2 * (int)Math.Round(v / 2));
     // Locate the two coordinate labels in fullscreen and pillarboxed recordings.
-    static (int Left, int Top, double Zoom) Layout(Movie m, CancellationToken ct)
+    static HudArea Layout(Movie m, CancellationToken ct)
     {
         int w = Even(800.0 * m.W / m.H);
-        if (w < 400 || w > 3200) return (0, 0, 1);
-        double best = 0; (int, int, double) pick = (0, 0, 1);
+        if (w < 400 || w > 3200) return new(0, 0, 1);
+        double best = 0; HudArea pick = new(0, 0, 1);
+        // Older recordings can change from 16:9 to 16:10 after the encoder
+        // has locked its output dimensions. Score both coordinate axes, not
+        // just the container aspect. Ordinary widescreen footage stays 1:1.
+        double wide = m.W / (m.H * 1.6);
         foreach (double seek in new[] { Math.Min(15, m.Seconds * .42), m.Seconds * .61, Math.Min(3, m.Seconds * .2) })
         {
             var pixels = Pipe(["-ss", Num(seek), "-i", m.File, "-frames:v", "1", "-vf", $"scale={w}:800:flags=area,format=gray", "-an", "-f", "rawvideo", "-"], s => { var b = new byte[w * 800]; return s.ReadAtLeast(b, b.Length, false) == b.Length ? b : null; }, ct);
@@ -68,11 +81,14 @@ static partial class Media
             foreach (int y0 in new[] { 0, Math.Max(0, (int)Math.Round((800 - w * 9.0 / 16) / 2)) }.Distinct())
                 foreach (int x0 in new[] { 0, Math.Max(0, (w - 1280) / 2), Math.Max(0, (w - 1422) / 2) }.Distinct())
                     foreach (double scale in new[] { 1, (800 - y0 * 2) / 800.0, w / 1280.0, w / 1422.0, .75, .8, .9, 1.2, 1.25 }.Where(v => v >= .65 && v <= 1.55).Distinct())
+                    foreach (double stretch in x0 == 0 && y0 == 0 && scale == 1 && wide is > 1.045 and < 1.3 ? new[]{1d,wide} : new[]{1d})
                     {
-                        int P(double x, double y) => pixels[(int)Math.Round(y0 + y * scale) * w + (int)Math.Round(x0 + x * scale)];
-                        double skull = P(30, 22) + P(44, 22) - P(30, 34) - P(45, 34);
-                        foreach (int shift in new[] { 0, -50 })
+                        int P(double x, double y) => pixels[(int)Math.Round(y0 + y * scale) * w + (int)Math.Round(x0 + x * scale * stretch)];
+                        // Score all possible offsets, but keep the screen origin:
+                        // the number of collectible counters can change mid-run.
+                        for (int shift = -Reader.Row; shift <= Reader.ExtraRows * Reader.Row; shift += Reader.Row)
                         {
+                            double skull = shift < 0 ? 0 : P(30, 22+shift) + P(44, 22+shift) - P(30, 34+shift) - P(45, 34+shift);
                             double score = 0;
                             for (int k = 0; k < 13; k++)
                             {
@@ -81,13 +97,14 @@ static partial class Media
                                 score += P(x, y) + P(xx, y) - P(x - 2, y) - P(xx + 2, y);
                             }
                             for (int k = 184; k <= 189; k++) score += P(27, k + shift) * 2 - P(25, k + shift) - P(29, k + shift);
-                            score = score / 38 + (shift == 0 ? skull * .22 : 0);
-                            if (score > best) { best = score; pick = (Even(x0 * m.H / 800.0), Even(y0 * m.H / 800.0), scale); }
+                            score = score / 38 + Math.Max(0, skull) * .22;
+                            if (stretch != 1) score -= 18; // prefer undistorted input on ambiguous frames
+                            if (score > best) { best = score; pick = new(Even(x0 * m.H / 800.0), Even(y0 * m.H / 800.0), scale, stretch); }
                         }
                     }
             if (best > 140) break;
         }
-        return best < 45 ? (0, 0, 1) : pick;
+        return best < 45 ? new(0, 0, 1) : pick;
     }
     public static SaveSample LoadSaveSample(string file, CancellationToken ct)
     {
@@ -124,14 +141,15 @@ static partial class Media
         if (fps <= 0) throw new InvalidDataException("首段录屏的帧率无效。");
         string fit = $"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1";
         // A seek between input frames must not leave a one-frame gap at the start of each take.
-        string filter = (uniform || remix!=null || options.Rate!=0 ? $"fps={Num(fps)}:start_time=0," : "setpts=PTS-STARTPTS,") + (draft || uniform || options.Height!=0 ? fit : "pad=ceil(iw/2)*2:ceil(ih/2)*2");
+        string clock = uniform || remix!=null || options.Rate!=0 ? $"fps={Num(fps)}:start_time=0," : "setpts=PTS-STARTPTS,";
+        string framing = draft || uniform || options.Height!=0 ? fit : "pad=ceil(iw/2)*2:ceil(ih/2)*2";
         string folder = Path.GetDirectoryName(destination)!;
         string temp = Path.Combine(folder, ".spikecut_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         var keys=pool==null?null:PreviewPool.Fingerprint(movies,clips,options);
         if(keys!=null)pool!.Prune(keys.ToHashSet());
         bool gpu = !draft && !options.Cpu; var lines = new List<string>(); double done = 0, total = clips.Sum(c => TakeLength(c,fps));
-        if(draft)filter=filter.Replace(":force_original_aspect_ratio",":flags=fast_bilinear:force_original_aspect_ratio");
+        if(draft)framing=framing.Replace(":force_original_aspect_ratio",":flags=fast_bilinear:force_original_aspect_ratio");
         try
         {
             var parts=new (string File,double Duration,List<EffectFinder.Hit> Hits)[clips.Count];
@@ -140,6 +158,8 @@ static partial class Media
             {
                 ct.ThrowIfCancellationRequested();
                 var c=clips[i];var m=movies[c.Source];string part=$"take{i:D5}.mkv";
+                string filter=clock+(m.CropPadding?$"crop={m.W}:{m.H}:0:0,setsar=1,":"")+
+                    (m.Stretched?$"scale={m.W}:{m.DisplayHeight}:flags=bicubic,setsar=1,":"")+framing;
                 double duration=TakeLength(c,fps);
                 List<EffectFinder.Hit> found=[];
                 if(!draft)progress(.96 * done / total, (uniform ? $"录屏 {c.Source + 1} / {movies.Count}   ·   " : "") + $"导出片段   {i + 1} / {clips.Count}   ·   {(gpu ? "GPU" : "CPU")}");

@@ -10,7 +10,7 @@ using SpikeCut;
 static partial class Program
 {
     enum Answer { Accept, Cancel, Close, NoPrompt }
-    static void TryStart(MainWindow win,PanelWindow panel,Answer answer,bool remember=false,string? shot=null)
+    static void TryStart(MainWindow win,PanelWindow panel,Answer answer,bool remember=false,string? shot=null,bool arm=false)
     {
         bool shown=false,correct=false;
         var reply=win.Dispatcher.InvokeAsync(()=>{
@@ -20,8 +20,9 @@ static partial class Program
             try{
                 dialog.UpdateLayout();
                 var view=(FrameworkElement)dialog.Content;
-                int seconds=new[]{60,120,300}[panel.BufferTime.SelectedIndex];
-                correct=dialog.BufferSeconds.Text.Contains(seconds.ToString())&&dialog.CancelStart.IsDefault&&
+                int seconds=new[]{60,120,300,0}[panel.BufferTime.SelectedIndex];
+                correct=(seconds==0?dialog.Heading.Text.Contains("保留完整"):dialog.BufferSeconds.Text.Contains(seconds.ToString()))&&
+                    (!arm||dialog.AcceptStart.Content.ToString()!.Contains("回游戏开录"))&&dialog.CancelStart.IsDefault&&
                     dialog.CancelStart.IsCancel&&!dialog.AcceptStart.IsDefault&&dialog.SkipUntilExit.IsChecked==false&&
                     Fits(dialog.Risk,view)&&Fits(dialog.AcceptStart,view)&&Fits(dialog.SkipUntilExit,view);
                 if(shot!=null)Save(view,shot);
@@ -32,7 +33,7 @@ static partial class Program
                 }
             }finally{if(dialog.IsVisible)dialog.Close();}
         },DispatcherPriority.Loaded);
-        Click(win,panel.Toggle);
+        Click(win,arm?panel.Arm:panel.Toggle);
         reply.Task.GetAwaiter().GetResult();
         Check(answer==Answer.NoPrompt?!shown:shown&&correct,$"Recording prompt {answer} with the current buffer and safe default");
     }
@@ -55,6 +56,18 @@ static partial class Program
                 TryStart(win,panel,Answer.Close);
                 Check(!panel.IsRecording&&!panel.Pin.IsEnabled&&panel.Toggle.IsEnabled,"Closing the prompt does not start recording");
             }
+            panel.BufferTime.SelectedIndex=3;
+            TryStart(win,panel,Answer.Accept,shot:"fullscreen-warning",arm:true);
+            Check(panel.Badge.Text.Contains("待录")&&!panel.SettingsCard.IsEnabled&&!win.LiveButton.IsEnabled&&
+                !panel.Pin.IsVisible&&Directory.GetDirectories(dir).Length==0,"arming does not create a session");
+            Save(win.Shell,"fullscreen-waiting");
+            Click(win,panel.Toggle);
+            Check(!panel.IsRecording&&panel.Arm.IsVisible&&win.LiveButton.IsEnabled,"cancel waiting without creating files");
+            panel.Targets.ItemsSource=Array.Empty<Target>();
+            TryStart(win,panel,Answer.Accept);
+            Check(panel.Badge.Text.Contains("待录"),"regular start without an active target falls back to waiting");
+            win.Close();
+            Check(!win.IsVisible&&!panel.IsRecording&&Directory.GetDirectories(dir).Length==0,"close while waiting cancels cleanly");
         }finally{win.Close();}
     }
 }

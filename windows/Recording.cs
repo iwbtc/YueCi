@@ -39,7 +39,7 @@ public partial class MainWindow
         LiveLabel.Text=live?"返回剪辑台":"实时剪辑";
         LiveButton.ToolTip=LiveLabel.Text+"　Ctrl + L";
         LiveButton.Focus();
-        FitTitle();LiveStateChanged();UpdateMotion();
+        FitTitle();LiveStateChanged();TimelineButtons();UpdateMotion();
     }
     void ReturnToEditor()
     {
@@ -57,7 +57,7 @@ public partial class MainWindow
         ParamsTab.IsEnabled=CaptureTab.IsEnabled=enabled;
         if(recorder==null)return;
         if(recorder.IsRecording&&InLive&&Params.IsVisible)Tab(false);
-        if(!recorder.IsRecording)recorder.Toggle.IsEnabled=!Busy;
+        if(!recorder.IsRecording)recorder.Arm.IsEnabled=recorder.Toggle.IsEnabled=!Busy;
     }
     internal void LivePreferences(bool mixer)=>recorder?.Configure(preferences,mixer);
     internal void UsePreferences(ExportPreferences next)
@@ -74,33 +74,43 @@ public partial class MainWindow
 
     // The live MP4 already contains the chosen takes. Opening it is a deliberate edit,
     // separate from ordinary import so neither OCR nor auto-export runs a second time.
-    internal async Task OpenRecording(Result recording)
+    internal async Task OpenRecording(Result recording,bool retry=false)
     {
         if(!InLive||Busy||recorder?.IsRecording==true||!CanReplace())return;
         if(!File.Exists(recording.Path)){
-            recorder!.Status.Text="找不到该成片，请确认文件是否已移动。";return;
+            recorder!.Status.Text="找不到该视频，请确认文件是否已移动。";return;
         }
         ReturnToEditor();
         await Work(async ct=>{
-            StatusText("正在打开实时成片和切点…");
+            bool uncut=recording.Count==0;
+            string title=uncut?"未剪辑录像":"实时成片";
+            StatusText(uncut?"正在打开未剪辑录像…":"正在打开实时成片和切点…");
             var m=await Task.Run(()=>Media.Probe(recording.Path,ct),ct);
             ct.ThrowIfCancellationRequested();
             var timeline=recording.Cuts.Where(c=>c.Start<m.Seconds && c.End>c.Start)
                 .Select(c=>new Cut(c.Start,Math.Min(c.End,m.Seconds),c.Reason)).ToList();
-            if(timeline.Count==0)timeline.Add(new(0,m.Seconds,"实时成片"));
+            if(timeline.Count==0)timeline.Add(new(0,m.Seconds,title));
             else if(Math.Abs(timeline[^1].End-m.Seconds)<.05)timeline[^1]=timeline[^1] with{End=m.Seconds};
             ResetPlayer();
             pendingPaths=[m.File];movies=[m];scans=[];layout=-1;
-            clips=timeline;dirty=false;useRecordedSound=true;output=m.File;
+            clips=timeline;ClearEdits();useRecordedSound=true;output=m.File;
             switchPicker=true;
             SourcePicker.ItemsSource=new[]{"01   "+Path.GetFileName(m.File)};
             switchPicker=false;
             BatchLabel.Text="多段合剪";FitTitle();Deaths.Text="—";
-            timing="实时成片　·　"+timeline.Count+" 段";
-            SoundCount.Text="沿用实时切点";SoundCount.ToolTip=recording.Path;
-            ParameterHint.Text="应用参数会重新分析成片，并替换实时切点";
+            timing=title+"　·　"+timeline.Count+" 段";
+            SoundCount.Text=uncut?"未剪辑":"沿用实时切点";SoundCount.ToolTip=recording.Path;
+            ParameterHint.Text=uncut?"点「应用参数」重新识别录像，会替换手动调整":"应用参数会重新分析成片，并替换实时切点";
             UpdateExportUI();ShowClips();Refresh(0);
-            StatusText(timing+"　·　已保留成片声音。可微调切点，导出时另存。");
+            if(uncut&&retry){
+                StatusText("正在重新识别录像，原文件会保留。");
+                await ProcessFiles(movies,false,ct,recover:true);
+                if(scans.Length>0 && Auto.IsChecked==true && clips.Any(c=>c.Keep))
+                    await Render(prefs.Destination(movies),ct);
+                return;
+            }
+            StatusText(uncut?"可在时间轴上手动剪辑，或打开「剪辑参数」点「应用参数」重新识别。":
+                timing+"　·　已保留成片声音。可微调切点，导出时另存。");
         });
     }
 }

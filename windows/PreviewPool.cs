@@ -3,7 +3,7 @@ namespace SpikeCut;
 // One session owns only its temporary files. Published movies may be read, never pruned.
 internal sealed class PreviewPool : IDisposable
 {
-    internal record Stamp(string File,long Changed,double Start,double End,int Width,int Height,double Fps);
+    internal record Stamp(string File,long Changed,double Start,double End,int Width,int Height,double Fps,bool Stretched=false);
     internal record Take(string Path,List<EffectFinder.Hit> Hits);
     readonly Dictionary<Stamp,Take> parts=[];
     readonly string folder=Path.Combine(Path.GetTempPath(),"SpikeCut","preview",Guid.NewGuid().ToString("N"));
@@ -49,7 +49,7 @@ internal sealed class PreviewPool : IDisposable
         var (w,h)=p.Size(movies[0]);
         double fps=p.Rate==0?movies[0].Fps:p.Rate;
         long[] dates=movies.Select(m=>Changed(m.File)).ToArray();
-        return clips.Select(c=>new Stamp(movies[c.Source].File,dates[c.Source],c.Start,c.End,w,h,fps)).ToArray();
+        return clips.Select(c=>new Stamp(movies[c.Source].File,dates[c.Source],c.Start,c.End,w,h,fps,movies[c.Source].Stretched)).ToArray();
     }
     internal MovieMix Remember(string path,ExportPreferences p,Stamp[] key,Media.MixTrack track)
     {

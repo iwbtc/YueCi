@@ -29,7 +29,7 @@ public partial class MainWindow
         restoringCuts=true;
         var rules=p.Rules;
         Score.Value=Math.Round(rules.Threshold*100);Radius.Value=rules.Radius;
-        Pad.Value=rules.Pad;Minimum.Value=rules.Minimum;
+        Pad.Value=rules.Pad;Minimum.Value=rules.Minimum;MenuSeconds.Value=Math.Round(rules.MenuSeconds,1);
         Audio.IsChecked=rules.UseAudio;Coords.IsChecked=rules.UseCoords;Tail.IsChecked=rules.Tail;
         LayoutMode.SelectedIndex=p.Layout;Fast.IsChecked=p.Fast;Cache.IsChecked=p.Cache;
         SetSample(p.Effect);

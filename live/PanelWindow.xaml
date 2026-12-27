@@ -32,10 +32,11 @@
      <Grid Margin="0,13,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
       <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="采集模式"/><ComboBox Name="Profile" SelectedValuePath="Tag" SelectedIndex="0"><ComboBoxItem Tag="50">推荐 · 50 FPS</ComboBoxItem><ComboBoxItem Tag="30">低负载 · 30 FPS</ComboBoxItem><ComboBoxItem Tag="60">流畅 · 60 FPS</ComboBoxItem><ComboBoxItem Tag="cpu">CPU 兼容 · 30 FPS</ComboBoxItem></ComboBox></StackPanel>
-      <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="回看缓存"/><ComboBox Name="BufferTime" SelectedIndex="1"><ComboBoxItem>60 秒</ComboBoxItem><ComboBoxItem>120 秒</ComboBoxItem><ComboBoxItem>300 秒</ComboBoxItem></ComboBox></StackPanel>
+      <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="回看缓存"/><ComboBox Name="BufferTime" SelectedIndex="1"><ComboBoxItem>60 秒</ComboBoxItem><ComboBoxItem>120 秒</ComboBoxItem><ComboBoxItem>300 秒</ComboBoxItem><ComboBoxItem ToolTip="保留完整录屏供重新剪辑。占用更多磁盘空间。">全程 + 原片</ComboBoxItem></ComboBox></StackPanel>
       <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Caption}" Text="坐标布局"/><ComboBox Name="Hud" SelectedIndex="0"><ComboBoxItem>靠左</ComboBoxItem><ComboBoxItem>居中 16∶10</ComboBoxItem><ComboBoxItem>按宽度缩放</ComboBoxItem></ComboBox></StackPanel>
      </Grid>
-     <WrapPanel Margin="0,10,0,5"><CheckBox Name="Tail" IsChecked="True" Content="保留末轮"/><CheckBox Name="Audio" IsChecked="True" Content="只录游戏声" Click="AudioClick"/><CheckBox Name="Remix" Content="重配音效" Click="AudioClick"/></WrapPanel>
+     <WrapPanel Margin="0,10,0,1"><CheckBox Name="Tail" IsChecked="True" Content="保留未确认的末轮"/><CheckBox Name="Audio" IsChecked="True" Content="只录游戏声" Click="AudioClick"/><CheckBox Name="Remix" Content="重配音效" Click="AudioClick"/></WrapPanel>
+     <WrapPanel Margin="0,0,0,5"><CheckBox Name="ShowIndicator" IsChecked="True" Content="游戏内计时" ToolTip="在游戏右上角显示录制状态，部分独占全屏游戏可能遮挡提示。"/><CheckBox Name="PlayCues" IsChecked="True" Content="录制提示音" ToolTip="开始采集响两声，停止响一声长音，异常响三声。"/></WrapPanel>
      <DockPanel Name="MusicBox" Visibility="Collapsed" Margin="0,0,0,8"><Button Content="选配乐" DockPanel.Dock="Right" Click="ChooseSong"/><Button Content="清空" Click="ClearSong" DockPanel.Dock="Right" Margin="0,0,8,0"/><TextBlock Name="Song" Text="仅还原跳跃和存档音效" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
      <Border Background="#0F1926" CornerRadius="11" Padding="11,5" Margin="0,1,0,11">
       <DockPanel>
@@ -44,18 +45,18 @@
        <StackPanel VerticalAlignment="Center"><CheckBox Name="PawOn" Content="成片显示按键猫" Click="PawClick" Margin="0,0,0,3"/><TextBlock Name="PawInfo" FontSize="12" Foreground="#ADC3D9" TextWrapping="Wrap"/></StackPanel>
       </DockPanel>
      </Border>
-     <DockPanel><Button Content="更改目录" DockPanel.Dock="Right" Click="ChooseFolder"/><StackPanel Margin="0,0,10,0"><TextBlock Text="成片与缓存" Style="{StaticResource Caption}"/><TextBlock Name="Folder" TextTrimming="CharacterEllipsis"/></StackPanel></DockPanel>
+     <DockPanel><Button Content="更改目录" DockPanel.Dock="Right" Click="ChooseFolder"/><StackPanel Margin="0,0,10,0"><TextBlock Text="成片、原片与缓存" Style="{StaticResource Caption}"/><TextBlock Name="Folder" TextTrimming="CharacterEllipsis"/></StackPanel></DockPanel>
     </StackPanel>
    </Border>
-   <TextBlock Margin="0,0,0,10" TextWrapping="Wrap" Foreground="{StaticResource ReviewText}" FontWeight="SemiBold"
-     Text="注意　未选片段会自动删除，无法恢复。重要挑战请另行录屏。"/>
+   <TextBlock Name="RetentionNotice" Margin="0,0,0,10" TextWrapping="Wrap" Foreground="{StaticResource ReviewText}" FontWeight="SemiBold"/>
    <DockPanel Margin="0,2,0,10">
     <Button Content="打开目录" Click="Reveal" DockPanel.Dock="Right" Margin="9,0,0,0"/>
-    <Button Name="Pin" Content="保留近 30 秒" DockPanel.Dock="Right" Margin="9,0,0,0" IsEnabled="False" Click="Mark"/>
+    <Button Name="Arm" Content="回游戏开录" DockPanel.Dock="Right" Margin="9,0,0,0" Click="ArmClick" ToolTip="提前确认后，2 分钟内切回要录的游戏就会自动开始。"/>
+    <Button Name="Pin" Content="保留近 30 秒" DockPanel.Dock="Right" Margin="9,0,0,0" IsEnabled="False" Visibility="Collapsed" Click="Mark"/>
     <Button Name="Toggle" Content="开始实时剪辑" Foreground="#092C2A" Background="{StaticResource Mint}" FontWeight="Bold" FontSize="16" Height="51" Click="ToggleClick"/>
    </DockPanel>
    <TextBlock x:Name="Keys" TextWrapping="Wrap" Foreground="#82D5C4" FontSize="13"/>
-   <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#9DB3C6" FontSize="13" LineHeight="21" Text="每 4 秒分析一次，超出回看范围的未选片段会自动删除。最小化游戏会结束采集，切换窗口时请保持游戏窗口展开。"/>
+   <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#9DB3C6" FontSize="13" LineHeight="21" Text="每 4 秒分析一次。最小化游戏会结束采集，切换窗口时请保持游戏窗口展开。"/>
   </StackPanel>
  </ScrollViewer>
 </Window>

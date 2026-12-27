@@ -48,6 +48,18 @@ public sealed class Gauge : FrameworkElement
                     }else Bar(at<=x?cool:stone,at-.7,12,1.4,8);
                 }
                 break;
+            case "Menu":
+                Bar(stone,8,15,w,2); Bar(cool,8,15,x-8,2);
+                for(int i=1; i<50; i++){
+                    double at=8+w*i/50;
+                    var ink=at<=x?cool:stone;
+                    if(i%10==0){
+                        // A pause mark on every full second.
+                        Bar(ink,at-3.5,9,2.5,14); Bar(ink,at+1,9,2.5,14);
+                    }else if(i%5==0) Bar(ink,at-.75,12,1.5,8);
+                    else Bar(ink,at-.5,14,1,4);
+                }
+                break;
             case "Pad":
                 Bar(stone,8,12,w,9);Bar(hot,8,12,x-8,9);
                 for(int i=0;i<=30;i++) Bar(i/30d<=f?pale:stone,8+w*i/30, i%5==0?7:10,1,i%5==0?17:13);

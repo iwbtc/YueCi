@@ -28,7 +28,7 @@ internal sealed record ExportPreferences
     public string SizeLabel => Height==0 ? "原尺寸" : Height+"p";
     public string RateLabel => Rate==0 ? "原帧率" : Rate+" fps";
     public (int Width, int Height) Size(Movie first) => Height==0
-        ? ((first.W+1)/2*2,(first.H+1)/2*2) : (Height*16/9, Height);
+        ? ((first.W+1)/2*2,(first.DisplayHeight+1)/2*2) : (Height*16/9, Height);
 
     public string FileName(string source, bool multi, DateTime now)
     {
@@ -37,7 +37,8 @@ internal sealed record ExportPreferences
         if(pattern.Length==0 || pattern.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
             throw new InvalidDataException("请输入文件名，不能包含斜杠、冒号、问号等特殊字符。");
         string name=Regex.Replace(pattern,@"\{[^{}]*\}|[{}]", m => m.Value switch {
-            "{原名}" => Path.GetFileNameWithoutExtension(source),
+            "{原名}" => Regex.Replace(Path.GetFileNameWithoutExtension(source),
+                @"^(越刺_\d{8}_\d{6}_[a-fA-F0-9]+)_(未剪辑|待检查)$","$1"),
             "{类型}" => multi ? "越刺合剪" : "越刺",
             "{日期}" => now.ToString("yyyy-MM-dd"),
             "{时间}" => now.ToString("HH-mm-ss"),

@@ -1,5 +1,5 @@
 <Window xmlns:local="clr-namespace:SpikeCut" x:Class="SpikeCut.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="越刺 2.3.1  ·  跳刺自动剪辑" Width="1260" Height="868" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen"
+ Title="越刺 2.4.6  ·  跳刺自动剪辑" Width="1260" Height="868" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource Base}" Foreground="{DynamicResource Text}" FontFamily="Microsoft YaHei UI" FontSize="13" AllowDrop="True" PreviewDragOver="DragPreview" PreviewDragLeave="DragExit" PreviewDrop="OnDrop" PreviewKeyDown="KeyDownWindow" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="62" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
  <Window.Resources><ResourceDictionary Source="Theme.xaml"/></Window.Resources>
@@ -17,7 +17,7 @@
    <TextBlock FontSize="25" FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Brand}">越刺</TextBlock>
    <Border Name="SubtitleLine" Background="{DynamicResource Divider}" Width="1" Height="16" Margin="16,0"/>
    <TextBlock Name="Subtitle" Width="104" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" Text="自动剪辑"/>
-   <TextBlock Name="VersionText" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center" Margin="9,3,0,0">v2.3.1</TextBlock>
+   <TextBlock Name="VersionText" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource Subtle}" VerticalAlignment="Center" Margin="9,3,0,0">v2.4.6</TextBlock>
    <Border Background="{DynamicResource DemoWell}" CornerRadius="16" Margin="14,0,0,0" Padding="3" BorderThickness="1" BorderBrush="{DynamicResource Line}" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
     <StackPanel Orientation="Horizontal">
      <Button Name="InkButton" Style="{StaticResource Ghost}" Click="ChangeSkin" Padding="11,6" ToolTip="暮山 · 国风"><StackPanel Orientation="Horizontal"><Ellipse Width="9" Height="9" Fill="#FF9860" Margin="0,1,6,0"/><TextBlock Text="国风"/></StackPanel></Button>
@@ -52,7 +52,7 @@
   <Grid Name="EditorBody" Grid.Row="1" Margin="22,0,22,0">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="{DynamicResource RailWidth}"/><ColumnDefinition Width="378"/></Grid.ColumnDefinitions>
    <Grid>
-    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition Height="144"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="20"/><RowDefinition Height="178"/></Grid.RowDefinitions>
     <Border Name="Stage" Style="{StaticResource Card}" Background="#09131C" ClipToBounds="True">
      <Grid>
       <MediaElement Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" Stretch="Uniform" MouseLeftButtonDown="TogglePreview" MediaOpened="Opened" MediaEnded="Ended" MediaFailed="PreviewFailed"/>
@@ -212,11 +212,24 @@
       </Grid>
      </Grid>
     </Border>
-    <Border Grid.Row="2" Name="EditControls" Visibility="Collapsed" Style="{StaticResource Card}" Padding="17,12">
-     <Grid>
+    <Border Grid.Row="2" Name="EditControls" Visibility="Collapsed" Style="{StaticResource Card}" Padding="15,11">
+     <Grid Name="TimelinePanel" SizeChanged="FitTimeline">
+      <Grid.Resources>
+       <Style x:Key="CutTool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="MinWidth" Value="32"/><Setter Property="Padding" Value="6,4"/><Setter Property="Margin" Value="3,0,0,0"/>
+       </Style>
+       <Style x:Key="ZoomTool" TargetType="Button" BasedOn="{StaticResource Ghost}">
+        <Setter Property="Width" Value="27"/><Setter Property="Padding" Value="4,3"/>
+       </Style>
+      </Grid.Resources>
       <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition/><RowDefinition Height="34"/></Grid.RowDefinitions>
       <DockPanel>
-       <TextBlock DockPanel.Dock="Right" Name="Details" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" FontSize="12"/>
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="9,0,0,0">
+        <TextBlock Name="Details" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" FontSize="12" Margin="0,0,12,0"/>
+        <Button Name="ZoomOut" Style="{StaticResource ZoomTool}" Click="ZoomOutClick" ToolTip="缩小时间轴　滚轮向下" AutomationProperties.Name="缩小时间轴"><Path Style="{StaticResource Icon}" Data="M3 9 H15"/></Button>
+        <Button Name="FitAll" Click="FitAllClick" ToolTip="显示整段原片" Padding="5,2" MinWidth="48" Foreground="{DynamicResource Accent}" Background="{DynamicResource SampleBg}" FontFamily="Microsoft YaHei UI" FontSize="12" Content="全览"/>
+        <Button Name="ZoomIn" Style="{StaticResource ZoomTool}" Click="ZoomInClick" ToolTip="放大时间轴　滚轮向上" AutomationProperties.Name="放大时间轴"><Path Style="{StaticResource Icon}" Data="M3 9 H15 M9 3 V15"/></Button>
+       </StackPanel>
        <Path Stroke="{DynamicResource VideoIcon}" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center" Data="M1 1 H17 V14 H1 Z M1 5 H17 M5 5 L8 1 M11 5 L14 1" Margin="0,0,9,0"/>
        <Grid Margin="0,0,12,0">
         <ComboBox Name="SourcePicker" SelectionChanged="SourceSelected" Visibility="Collapsed" ToolTip="切换预览和原片时间线">
@@ -225,26 +238,40 @@
         <TextBlock Name="FileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="原片时间线" FontWeight="SemiBold"/>
        </Grid>
       </DockPanel>
-      <Grid Grid.Row="1" Height="36" MouseMove="InspectTime" MouseLeave="HideTime">
-       <Border Height="9" Margin="7,1,7,0" VerticalAlignment="Top">
-        <Border.Background><DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,50,9">
-         <DrawingBrush.Drawing><GeometryDrawing Brush="#516175" Geometry="M0 0 H1 V9 H0 Z M10 5 H11 V9 H10 Z M20 5 H21 V9 H20 Z M30 5 H31 V9 H30 Z M40 5 H41 V9 H40 Z M50 0 L50 0"/></DrawingBrush.Drawing>
-        </DrawingBrush></Border.Background>
-       </Border>
-       <Canvas Name="Track" Margin="7,10,7,0" Height="16" Background="{DynamicResource Channel}" ClipToBounds="True" SizeChanged="DrawTrack"/>
-       <Slider Name="Seek" Tag="Timeline" Margin="0" VerticalAlignment="Center" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Maximum="1" ValueChanged="SeekChanged" IsEnabled="False"/>
+      <Grid Grid.Row="1" Margin="0,3,0,2">
+       <local:ClipTimeline x:Name="Track" Margin="7,0" Focusable="True" ClipToBounds="True" SizeChanged="DrawTrack"
+           MouseMove="TimelineMove" MouseLeave="HideTime" MouseLeftButtonDown="TimelineDown" MouseLeftButtonUp="TimelineUp"
+           LostMouseCapture="TimelineLost" MouseRightButtonUp="TimelineMenu" MouseWheel="TimelineWheel"
+           AutomationProperties.Name="原片时间轴，拖动片段边缘裁剪，滚轮缩放，右键编辑"/>
+       <Slider Name="Seek" Margin="0" VerticalAlignment="Bottom" Height="16" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Maximum="1"
+          ValueChanged="SeekChanged" IsEnabled="False" AutomationProperties.Name="原片进度" ToolTip="拖动查看原片的任意位置">
+        <Slider.Template>
+         <ControlTemplate TargetType="Slider"><Grid Background="Transparent"><Track x:Name="PART_Track">
+          <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Rail}" Command="Slider.DecreaseLarge" Background="Transparent"/></Track.DecreaseRepeatButton>
+          <Track.Thumb><Thumb Width="14" Height="16"><Thumb.Template><ControlTemplate TargetType="Thumb">
+           <Grid Background="Transparent"><Border Width="4" Height="13" CornerRadius="2" Background="{DynamicResource Mark}" BorderThickness="1" BorderBrush="{DynamicResource Base}"/></Grid>
+          </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+          <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Rail}" Command="Slider.IncreaseLarge" Background="Transparent"/></Track.IncreaseRepeatButton>
+         </Track></Grid></ControlTemplate>
+        </Slider.Template>
+       </Slider>
        <Canvas IsHitTestVisible="False" Panel.ZIndex="5">
-        <Border Name="TimeHint" Background="#F508111E" CornerRadius="6" BorderBrush="#5A687A" Padding="9,4" BorderThickness="1" Canvas.Top="-25" Visibility="Collapsed">
-         <TextBlock FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" Name="HoverStamp" Foreground="#FFDFB5"/>
+        <Border Name="TimeHint" Background="#F508111E" CornerRadius="6" BorderBrush="#5A687A" Padding="9,4" BorderThickness="1" Canvas.Top="-24" Visibility="Collapsed">
+         <TextBlock FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" TextAlignment="Center" Name="HoverStamp" Foreground="#FFDFB5"/>
         </Border>
        </Canvas>
       </Grid>
       <DockPanel Grid.Row="2">
        <Button Name="Play" Width="38" Padding="0" Background="{DynamicResource PlayButton}" IsEnabled="False" Click="PlayClick" ToolTip="播放 / 暂停　空格" FontFamily="Segoe MDL2 Assets">&#xE768;</Button>
-       <TextBlock Name="Position" FontFamily="Consolas" FontSize="16" VerticalAlignment="Center" Margin="12,0,16,0" Text="00:00.0"/>
-       <Button Name="OutMark" DockPanel.Dock="Right" Padding="9,4" Margin="6,0,0,0" Click="TrimEnd" IsEnabled="False" ToolTip="把所选片段的结束移到当前帧"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M8 3 H13 V15 H8 M2 9 H9"/><TextBlock VerticalAlignment="Center" Margin="3,0,0,0" Text="设为终点"/></StackPanel></Button>
-       <Button Name="InMark" DockPanel.Dock="Right" Padding="9,4" Click="TrimStart" IsEnabled="False" ToolTip="把所选片段的开始移到当前帧"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10 3 H5 V15 H10 M9 9 H16"/><TextBlock VerticalAlignment="Center" Margin="3,0,0,0" Text="设为起点"/></StackPanel></Button>
-       <Button Name="Sequence" DockPanel.Dock="Left" Padding="10,4" Click="PlaySequence" IsEnabled="False"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 4 H11 M2 9 H8 M2 14 H6 M11 8 L16 11.5 11 15 Z"/><TextBlock VerticalAlignment="Center" Margin="5,0,0,0" Name="SequenceLabel" Text="连播"/></StackPanel></Button><Grid/>
+       <Viewbox Width="75" StretchDirection="DownOnly" Margin="5,0,6,0"><TextBlock Name="Position" FontFamily="Consolas" FontWeight="SemiBold" FontSize="16" Text="00:00.0"/></Viewbox>
+       <Button Name="RedoEdit" DockPanel.Dock="Right" Style="{StaticResource CutTool}" IsEnabled="False" Click="RedoClick" ToolTip="重做　Ctrl + Y" AutomationProperties.Name="重做"><Path Style="{StaticResource Icon}" Data="M15 8 H7 A4 4 0 0 0 7 16 H10 M11 4 L15 8 11 12"/></Button>
+       <Button Name="UndoEdit" DockPanel.Dock="Right" Style="{StaticResource CutTool}" IsEnabled="False" Click="UndoClick" ToolTip="撤销　Ctrl + Z" AutomationProperties.Name="撤销"><Path Style="{StaticResource Icon}" Data="M3 8 H11 A4 4 0 0 1 11 16 H8 M7 4 L3 8 7 12"/></Button>
+       <Border DockPanel.Dock="Right" Background="{DynamicResource Line}" Width="1" Margin="7,6,4,6"/>
+       <Button Name="DeleteCut" DockPanel.Dock="Right" Style="{StaticResource CutTool}" Foreground="{DynamicResource Remove}" IsEnabled="False" Click="DeleteClick" ToolTip="删除所选片段，保留原文件　Delete" AutomationProperties.Name="删除片段"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 5 H16 M6 5 V2.5 H12 V5 M4 5 L5 16 H13 L14 5 M7.5 8 V13 M10.5 8 V13"/><TextBlock Name="DeleteLabel" VerticalAlignment="Center" Margin="4,0,0,0" Text="删除"/></StackPanel></Button>
+       <Button Name="SplitCut" DockPanel.Dock="Right" Style="{StaticResource CutTool}" IsEnabled="False" Click="SplitClick" ToolTip="在播放头处分割　S" AutomationProperties.Name="分割片段"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M5.5 5 A2.25 2.25 0 1 0 1 5 A2.25 2.25 0 1 0 5.5 5 M5.5 13 A2.25 2.25 0 1 0 1 13 A2.25 2.25 0 1 0 5.5 13 M5.5 6 L16 15 M5.5 12 L16 3"/><TextBlock Name="SplitLabel" VerticalAlignment="Center" Margin="4,0,0,0" Text="分割"/></StackPanel></Button>
+       <Button Name="OutMark" DockPanel.Dock="Right" Style="{StaticResource CutTool}" Click="TrimEnd" IsEnabled="False" ToolTip="把所选片段的结束移到播放头" AutomationProperties.Name="设为终点"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M8 3 H13 V15 H8 M2 9 H9"/><TextBlock Name="EndLabel" VerticalAlignment="Center" Margin="3,0,0,0" Text="设为终点"/></StackPanel></Button>
+       <Button Name="InMark" DockPanel.Dock="Right" Style="{StaticResource CutTool}" Click="TrimStart" IsEnabled="False" ToolTip="把所选片段的开始移到播放头" AutomationProperties.Name="设为起点"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M10 3 H5 V15 H10 M9 9 H16"/><TextBlock Name="StartLabel" VerticalAlignment="Center" Margin="3,0,0,0" Text="设为起点"/></StackPanel></Button>
+       <Button Name="Sequence" DockPanel.Dock="Left" Padding="8,4" Click="PlaySequence" IsEnabled="False"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M2 4 H11 M2 9 H8 M2 14 H6 M11 8 L16 11.5 11 15 Z"/><TextBlock VerticalAlignment="Center" Margin="5,0,0,0" Name="SequenceLabel" Text="连播"/></StackPanel></Button><Grid/>
       </DockPanel>
      </Grid>
     </Border>
@@ -272,10 +299,11 @@
       </Grid>
       <DockPanel Grid.Row="2">
        <Button Name="MixPlay" Click="PlayClick" Padding="0" Width="38" Background="{DynamicResource PlayButton}" FontFamily="Segoe MDL2 Assets" ToolTip="播放 / 暂停　空格">&#xE768;</Button>
-       <TextBlock Name="MixTime" FontFamily="Consolas" FontSize="14" Margin="10,0,6,0" VerticalAlignment="Center"/>
-       <Button DockPanel.Dock="Right" Name="NextCue" Click="ReplayCue" Padding="9,4" Margin="5,0,0,0" ToolTip="从下一处音效前 0.55 秒播放">下一处  ›</Button>
-       <Button DockPanel.Dock="Right" Name="LastCue" Click="ReplayCue" Padding="9,4" ToolTip="回看上一处跳跃或存档">‹  上一处</Button>
-       <Button DockPanel.Dock="Right" Click="RestartMix" Style="{StaticResource Ghost}" Padding="8,4">从头</Button>
+       <Viewbox MaxWidth="147" StretchDirection="DownOnly" Margin="6,0,5,0"><TextBlock Name="MixTime" FontFamily="Consolas" FontSize="14" VerticalAlignment="Center"/></Viewbox>
+       <Button DockPanel.Dock="Right" Name="NextCue" Click="ReplayCue" Padding="6,4" Margin="5,0,0,0" ToolTip="从下一处音效前 0.55 秒播放">下一处  ›</Button>
+       <Button DockPanel.Dock="Right" Name="LastCue" Click="ReplayCue" Padding="6,4" ToolTip="回看上一处跳跃或存档">‹  上一处</Button>
+       <Button DockPanel.Dock="Right" Click="RestartMix" Style="{StaticResource Ghost}" Padding="6,4" ToolTip="从头连播全部勾选片段">从头</Button>
+       <Button DockPanel.Dock="Right" Name="MixSequence" Click="PlaySequence" Padding="8,4" Margin="4,0" ToolTip="从当前重配位置继续连播">连播</Button>
        <TextBlock Name="MixCue" Foreground="{DynamicResource TabSelected}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
       </DockPanel>
      </Grid>
@@ -347,14 +375,14 @@
        <UniformGrid Columns="3" IsHitTestVisible="False"><Border/><Border BorderThickness="1,0" BorderBrush="{DynamicResource Line}" Height="30"/><Border/></UniformGrid>
 
       </Grid>
-      <ListBox Grid.Row="1" Name="Rows" SelectionChanged="SelectClip" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0">
+      <ListBox Grid.Row="1" Name="Rows" SelectionChanged="SelectClip" PreviewMouseLeftButtonDown="ClickClip" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0">
        <ListBox.ItemTemplate><DataTemplate>
         <DockPanel>
          <CheckBox Name="Include" VerticalAlignment="Center" Margin="0,0,4,0" IsChecked="{Binding Keep,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" Click="KeepClick" ToolTip="勾选后导出此片段"/>
          <Border DockPanel.Dock="Right" Background="{DynamicResource DurationPlate}" VerticalAlignment="Center" Padding="8,4" Margin="3,0,0,0" CornerRadius="6">
           <TextBlock Text="{Binding Length,StringFormat={}{0:0.0} 秒}" FontSize="12" Foreground="{DynamicResource DurationText}"/>
          </Border>
-         <StackPanel Name="ClipDetails">
+         <StackPanel Name="ClipDetails" ToolTip="点击播放此片段，播完自动暂停">
           <TextBlock FontSize="14" FontFamily="Consolas" Text="{Binding Range}" TextWrapping="Wrap"/>
           <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
            <Path Name="Symbol" Fill="{DynamicResource Kept}" Data="{DynamicResource DemoIcon}" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -523,6 +551,23 @@
         </DockPanel>
        </StackPanel>
         <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
+        <StackPanel Margin="0,7,0,1" ToolTip="短暂打开 Esc 或 Tab 菜单可能是游戏技巧。&#10;同一次尝试中，保留不超过上限的菜单画面。&#10;设为 0 秒关闭，双击数字恢复默认值。">
+        <DockPanel>
+         <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
+          <StackPanel Orientation="Horizontal">
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=MenuSeconds}" Content="−" Click="NudgeDown" ToolTip="减小短菜单保留上限"/>
+           <TextBlock Name="MenuVal" Foreground="{DynamicResource ReadoutText}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI" TextAlignment="Center" MinWidth="58" VerticalAlignment="Center" Tag="{Binding ElementName=MenuSeconds}" MouseLeftButtonDown="ResetValue" Cursor="Hand" ToolTip="双击恢复默认值 2.0 秒"/>
+           <Button Style="{StaticResource Nudge}" Tag="{Binding ElementName=MenuSeconds}" Content="+" Click="NudgeUp" ToolTip="增大短菜单保留上限"/>
+          </StackPanel>
+         </Border>
+         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="短菜单保留上限"/>
+        </DockPanel>
+        <Slider Name="MenuSeconds" Tag="Menu" AutomationProperties.Name="短菜单保留上限" Style="{StaticResource Scale}" Minimum="0" Maximum="5" Value="2" TickFrequency="0.1" SmallChange="0.1" LargeChange="0.5" ValueChanged="SliderChange"/>
+        <DockPanel LastChildFill="False" TextBlock.Foreground="{DynamicResource ScaleNote}" TextBlock.FontSize="11">
+         <TextBlock Text="0 秒关闭"/><TextBlock Text="保留短暂的 Esc / Tab 操作" DockPanel.Dock="Right"/>
+        </DockPanel>
+       </StackPanel>
+        <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
         <StackPanel Margin="0,7,0,1" ToolTip="小块从短到长排列，短于阈值的片段会被过滤。&#10;拖动刻度或按加减键微调，双击数字可恢复默认值。">
         <DockPanel>
          <Border DockPanel.Dock="Right" Background="{DynamicResource Readout}" BorderBrush="{DynamicResource ReadoutEdge}" BorderThickness="1" CornerRadius="6">
@@ -540,10 +585,10 @@
         </DockPanel>
        </StackPanel>
         <local:Inlay Kind="Rule" Height="8" Margin="0,6,0,3"/>
-        <CheckBox Name="Tail" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="末轮未必通关，请预览确认。" AutomationProperties.Name="保留最后一次尝试">
-        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M3 17 V2 M3 3 Q7 0 10 3 T17 3 V11 Q14 13 10 11 T3 11"/><TextBlock Text="保留最后一次尝试" Margin="6,0,0,0"/></StackPanel>
+        <CheckBox Name="Tail" Style="{StaticResource Switch}" Click="RefreshSettings" IsChecked="True" ToolTip="识别到通关或接续时会自动保留。此开关只控制未确认的最后一次尝试。" AutomationProperties.Name="保留未确认的末轮">
+        <StackPanel Orientation="Horizontal"><Path Width="21" Height="18" VerticalAlignment="Center" Stroke="{DynamicResource SettingIcon}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M3 17 V2 M3 3 Q7 0 10 3 T17 3 V11 Q14 13 10 11 T3 11"/><TextBlock Text="保留未确认的末轮" Margin="6,0,0,0"/></StackPanel>
        </CheckBox>
-        <TextBlock FontSize="12" Foreground="{DynamicResource Dim}" Margin="0,6,0,0" TextWrapping="Wrap" Text="合剪时仅最后一份录屏的末轮会默认勾选。"/>
+        <TextBlock FontSize="12" Foreground="{DynamicResource Dim}" Margin="0,6,0,0" TextWrapping="Wrap" Text="通关和接续自动保留。未确认时仅默认勾选最后一份的末轮。"/>
        </StackPanel>
        </Grid>
       </Border>

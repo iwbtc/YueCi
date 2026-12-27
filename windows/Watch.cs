@@ -11,17 +11,26 @@ public partial class MainWindow
     MediaElement? watch;
     bool watching=>watch!=null;
     bool watchReady,watchRunning,movingHead,dragWasPlaying;
-    int currentPart=-1,cueIndex=-1;
+    int currentPart=-1,cueIndex=-1,singlePart=-1;
     double cursor;
     record Part(int Row,Cut Clip,double Start,double Length);
     Part[] timeline=[];
     EffectFinder.Hit[] markers=[];
     double WatchRate=>prefs.Rate>0?prefs.Rate:movies[0].Fps;
     int PartAt(double t)=>Math.Max(0,Array.FindLastIndex(timeline,p=>p.Start<=t+.000001));
-    async Task WatchMix(bool fromStart)
+    async Task WatchMix(bool fromStart,int singleRow=-1)
     {
         if(Busy || movies.Length==0 || !prefs.Remix)return;
-        if(watching){if(fromStart)MoveHead(0);RunWatch(true);return;}
+        if(watching){
+            singlePart=-1;
+            if(singleRow>=0){
+                int i=Array.FindIndex(timeline,p=>p.Row==singleRow);
+                if(i<0)return;
+                MoveHead(timeline[i].Start);
+                singlePart=i;
+            }else if(fromStart)MoveHead(0);
+            RunWatch(true);return;
+        }
         var selected=clips.Where(c=>c.Keep).ToList();
         if(selected.Count==0){StatusText("请先勾选要检查的片段。");return;}
         double offset=0;
@@ -31,13 +40,11 @@ public partial class MainWindow
             double len=Media.TakeLength(clips[i],WatchRate);
             parts.Add(new(i,clips[i],offset,len));offset+=len;
         }
-        var active=parts.FirstOrDefault(x=>x.Clip.Source==source && Seek.Value>=x.Clip.Start && Seek.Value<x.Clip.End);
-        double start=0;
-        if(!fromStart){
-            if(active!=null)start=active.Start+Math.Min(Seek.Value-active.Clip.Start,Math.Max(0,active.Length-1/WatchRate));
-            else start=(parts.FirstOrDefault(x=>x.Row==Rows.SelectedIndex) ??
-                 parts.FirstOrDefault(x=>x.Clip.Source>source || x.Clip.Source==source && x.Clip.Start>=Seek.Value))?.Start??0;
-        }
+        var at=SequenceStart(clips,source,Seek.Value);
+        var part=parts.First(x=>x.Row==(singleRow>=0?singleRow:at.Row));
+        double start=fromStart?0:part.Start;
+        if(singleRow<0 && !fromStart)
+            start+=Math.Min(at.Time-part.Clip.Start,Math.Max(0,part.Length-1/WatchRate));
         var snapshot=movies;var options=prefs;
         PreviewPool.MovieMix? ready=null;
         await Work(async ct=>{
@@ -57,7 +64,9 @@ public partial class MainWindow
         EditControls.Visibility=Visibility.Collapsed;
         movingHead=true;MixSeek.Maximum=offset;movingHead=false;
         NextCue.IsEnabled=LastCue.IsEnabled=markers.Length>0;
-        MoveHead(start);PlotMix();SetUI();
+        MoveHead(start);
+        if(singleRow>=0)singlePart=currentPart;
+        PlotMix();SetUI();
         StatusText("正在打开重配预览…");
         watch.Source=new Uri(ready.Path);watch.Pause();RunWatch(true);
     }
@@ -96,7 +105,26 @@ public partial class MainWindow
     void WatchEnd(object sender,RoutedEventArgs e)
     {
         if(sender!=watch || !watchReady)return;
+        if(singlePart>=0){FinishMixPart();return;}
         RunWatch(false);DisplayTime(MixSeek.Maximum);
+    }
+    void TickMix(double time)
+    {
+        if(singlePart>=0){
+            var part=timeline[singlePart];
+            if(time>=part.Start+part.Length-.015){FinishMixPart();return;}
+        }
+        DisplayTime(time);
+    }
+    void FinishMixPart()
+    {
+        var index=singlePart;
+        singlePart=-1;
+        var part=timeline[index];
+        var end=part.Start+part.Length;
+        RunWatch(false);
+        watch!.Position=TimeSpan.FromSeconds(Math.Max(part.Start,end-1/WatchRate));
+        DisplayTime(end,index);
     }
     void RunWatch(bool run)
     {
@@ -109,12 +137,12 @@ public partial class MainWindow
             watch.Position=TimeSpan.FromSeconds(cursor);
         }else watch.Pause();
     }
-    void DisplayTime(double t)
+    void DisplayTime(double t,int? holdPart=null)
     {
         cursor=Math.Clamp(t,0,MixSeek.Maximum);
         movingHead=true;MixSeek.Value=cursor;movingHead=false;
         MixTime.Text=$"{Cut.Stamp(cursor)} / {Cut.Stamp(MixSeek.Maximum)}";
-        int i=PartAt(cursor);
+        int i=holdPart??PartAt(cursor);
         if(i!=currentPart){
             currentPart=i;var part=timeline[i];
             MixPart.Text=$"片段 {i+1} / {timeline.Length}";
@@ -128,7 +156,7 @@ public partial class MainWindow
     void MoveHead(double value)
     {
         if(watch==null)return;
-        cueIndex=-1;
+        singlePart=cueIndex=-1;
         DisplayTime(value);
         if(watchReady)watch.Position=TimeSpan.FromSeconds(cursor);
     }
@@ -232,6 +260,6 @@ public partial class MainWindow
             FocusSource(c.Source,Math.Clamp(c.Start+cursor-part.Start,c.Start,c.End));
             StatusText("已回到原片对应位置，可调整切点。");
         }
-        timeline=[];markers=[];MarkerTip.Visibility=Visibility.Collapsed;MixMarkers.Children.Clear();SetUI();
+        singlePart=-1;timeline=[];markers=[];MarkerTip.Visibility=Visibility.Collapsed;MixMarkers.Children.Clear();SetUI();
     }
 }

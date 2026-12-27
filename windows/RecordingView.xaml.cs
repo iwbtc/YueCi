@@ -10,7 +10,7 @@ public partial class PanelWindow : UserControl
     Result? latest;
     bool entered;
     CancellationTokenSource? stream;
-    internal bool IsRecording => busy;
+    internal bool IsRecording => busy||gate.Armed;
     private partial CutProfile RecordingCuts()=>editor.CurrentCuts();
     internal PanelWindow(MainWindow owner, string? settingsPath, ExportPreferences defaults)
     {
@@ -36,9 +36,11 @@ public partial class PanelWindow : UserControl
         var p=editor.CurrentCuts();var r=p.Rules;
         string sound=!r.UseAudio?"音效匹配已关":Audio.IsChecked!=true?"未录游戏声":(p.Effect?.Name??"内置存档音")+$" {r.Threshold*100:0}%";
         string layout=p.Layout switch{1=>"靠左",2=>"居中",3=>"按宽缩放",_=>"自动定位"};
+        string menu=r.MenuSeconds==0?"短菜单已关":$"菜单≤{r.MenuSeconds:0.0}秒";
         SharedSummary.Text="共用剪辑参数  ·  "+sound;
-        SharedDetail.Text=$"{layout}  ·  存档后 +{r.Pad:0.00} 秒  ·  "+(r.Tail?"保留末轮":"跳过末轮");
+        SharedDetail.Text=$"{layout} · 存档+{r.Pad:0.00}秒 · {menu} · "+(r.Tail?"保留待确认末轮":"跳过待确认末轮");
         SharedSummary.ToolTip=SharedSummary.Text;
+        SharedDetail.ToolTip=SharedDetail.Text;
     }
     partial void FieldsUpdated()=>UpdateCutSummary();
     internal bool Leave()
@@ -80,6 +82,9 @@ public partial class PanelWindow : UserControl
     partial void CaptureChanged(bool running)
     {
         StopPreview();
+        CaptureTitle.Text=gate.Armed?"等待游戏":"实时剪辑";
+        CaptureHint.Text=gate.Armed?"切回要录制的游戏窗口，\n自动开录，无需再次按键。":
+            running?"请保持游戏窗口展开，\n停止后自动合成视频。":"全屏先点「回游戏开录」，\n切回游戏即可自动开始。";
         if(running){
             Toggle.Tag=null;
             Toggle.SetResourceReference(BackgroundProperty,"RowActive");
@@ -95,13 +100,19 @@ public partial class PanelWindow : UserControl
     partial void MovieSaved(Result result)
     {
         latest=result;
-        Status.Text=((result.Count>0?$"已保留 {result.Count} 段，共 {result.Saved:F2} 秒。":"已保存回看缓存。")+result.Note).Trim();
-        LatestFile.Text="最近成片  ·  "+Path.GetFileName(result.Path);
+        bool uncut=result.Count==0;
+        Status.Text=uncut?$"{result.SavedLabel}。{result.Note}\n点「一键重剪」重新识别已保存的录像，原文件会保留。":
+            $"已保留 {result.Count} 段，共 {result.Saved:F2} 秒。{result.Note}";
+        RetryCut.Visibility=uncut?Visibility.Visible:Visibility.Collapsed;
+        PlayLatest.Content=uncut?result.Path==result.OriginalPath?"播放原片":"播放录像":"播放成片";
+        EditResult.Content=uncut?"手动剪辑":"带切点继续编辑";
+        EditResult.ToolTip=uncut?"直接打开已保存的录像。若要重新识别，在「剪辑参数」中点「应用参数」。":"使用已生成的 MP4，保留本次切点，不再自动分析或导出";
+        LatestFile.Text=(uncut?"未剪辑":"最近成片")+"  ·  "+Path.GetFileName(result.Path);
         LatestFile.ToolTip=result.Path;
     }
     async void ContinueEdit(object sender,RoutedEventArgs e)
     {
-        if(latest!=null&&!busy)await editor.OpenRecording(latest);
+        if(latest!=null&&!busy)await editor.OpenRecording(latest,sender==RetryCut);
     }
     void PlayResult(object sender,RoutedEventArgs e)
     {
@@ -114,7 +125,7 @@ public partial class PanelWindow : UserControl
     void Mixer(object sender,RoutedEventArgs e)=>editor.LivePreferences(true);
     internal void Configure(ExportPreferences current,bool mixer)
     {
-        if(busy)return;
+        if(IsRecording)return;
         StopPreview();
         var start=mixer?current with{Audio=Audio.IsChecked==true,Remix=Remix.IsChecked==true,Music=music}:current;
         var dialog=new PreferencesWindow(editor,start,[],false,audioPage:mixer);

@@ -20,7 +20,7 @@ internal sealed record CutProfile(Settings Rules,int Layout=0,bool Fast=true,boo
             }
             if(new FileInfo(path).Length>128*1024)throw new InvalidDataException();
             var p=JsonSerializer.Deserialize<CutProfile>(File.ReadAllBytes(path));
-            if(p?.Rules is not {Threshold:>=.62 and <=.98,Radius:>=.1 and <=2,Pad:>=0 and <=1.5,Minimum:>=.3 and <=4}
+            if(p?.Rules is not {Threshold:>=.62 and <=.98,Radius:>=.1 and <=2,Pad:>=0 and <=1.5,Minimum:>=.3 and <=4,MenuSeconds:>=0 and <=5}
                 ||p.Layout is <0 or >3)throw new InvalidDataException();
             if(p.Effect is {IsValid:false}){
                 warning="自定义存档音效数据无效，已暂用内置音效。请重新选择样本。";
