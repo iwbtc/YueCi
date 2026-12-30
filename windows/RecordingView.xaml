@@ -147,7 +147,7 @@
       <TextBlock Text="成片、原片与缓存" Style="{StaticResource Subhead}" VerticalAlignment="Center"/>
      </DockPanel>
      <TextBlock Name="Folder" Foreground="{DynamicResource Dim}" TextTrimming="CharacterEllipsis" Margin="0,7,0,8" FontSize="12"/>
-     <TextBlock Style="{StaticResource Note}" LineHeight="20" Text="每 4 秒分析一次。请保持游戏窗口展开，并显示死亡数和坐标。"/>
+     <TextBlock Style="{StaticResource Note}" LineHeight="20" Text="每 4 秒分析一次。请显示死亡数和坐标。游戏最小化后切回原窗口自动续录。"/>
     </StackPanel>
    </ScrollViewer>
   <DockPanel Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Center">

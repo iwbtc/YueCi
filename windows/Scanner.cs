@@ -5,6 +5,34 @@ static partial class Media
         (Even(m.H * area.Zoom * area.Wide * Reader.Width / 800), Even(m.H * area.Zoom * Reader.Height / 800));
     internal static readonly string HudFilter = $"fps={Reader.Hz},scale={Reader.Width}:{Reader.Height}:flags=area,format=gray";
     const int StatisticsTail = 8 * Reader.Hz;
+    // A fade into the trophy room can leave just one or two readable HUD
+    // frames before voting. Require a real stretch of play before the fade.
+    static bool BeforeRating(List<Sample> frames, int first)
+    {
+        if (first < 3) return false;
+        var last = frames[first - 1];
+        if (last.Count >= 0 && frames[first - 2].Count != -1 && frames[first - 3].Count != -1) return true;
+        if (!last.Valid) return false;
+        for (int j = first - 2; j >= Math.Max(2, first - 2 * Reader.Hz); j--)
+        {
+            int count = frames[j].Count;
+            if (count >= 0 && frames[j - 1].Count == count && frames[j - 2].Count == count) return true;
+        }
+        return false;
+    }
+
+    static bool BriefRating(List<Sample> frames, int from, int to)
+    {
+        for (int i = from; i < to;)
+        {
+            if (!frames[i].Result) { i++; continue; }
+            int start = i++;
+            while (i < to && frames[i].Result) i++;
+            // Also finish a run that straddles the probe boundary.
+            if (i - start >= 2 || i == to) return i - start <= Reader.Hz / 2;
+        }
+        return false;
+    }
     // Keep the main high-speed decode cropped to the HUD. Only read the
     // center of the screen where a plausible score overlay could start.
     internal static IEnumerable<(int From, int To)> ResultWindows(List<Sample> frames)
@@ -18,8 +46,7 @@ static partial class Media
                 if (frames[i].DimLevel > 0) dim++;
                 i++;
             }
-            if (first < 3 || i - first < 2 || frames[first - 1].Count < 0 ||
-                frames[first - 2].Count == -1 || frames[first - 3].Count == -1) continue;
+            if (i - first < 2 || !BeforeRating(frames, first)) continue;
             // A stationary zero-death HUD also appears in the level browser.
             var last = frames[first - 1];
             if (last.Count == 0 && last.Valid && first >= Reader.Hz)
@@ -32,7 +59,13 @@ static partial class Media
             // to the same attempt. Long or terminal gaps still get checked.
             if (i < frames.Count && i - first < 2 * Reader.Hz && (i - first <= 10 || dim >= .4 * (i - first))
                 && frames[i].Count == frames[first - 1].Count) continue;
-            yield return (first, Math.Min(i, first + 5 * Reader.Hz));
+            int to = Math.Min(i, first + 5 * Reader.Hz);
+            yield return (first, to);
+            // The caller has now filled Result flags across all capture
+            // blocks in this probe. A leaderboard can obscure voting for
+            // several seconds. Only pay for another seek on a brief match.
+            if (to < i && BriefRating(frames, first, to))
+                yield return (to, Math.Min(i, first + Planner.ResultPopupFrames));
         }
         // Challenge results can freeze the coordinates without hiding the
         // HUD. Probe one stationary suffix after capture, never per block.
@@ -207,7 +240,7 @@ static partial class Media
     {
         using var signal = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = signal.Token;
-        var kind = $"frames-aspect-v4-{layout}-{fast}-{Environment.ProcessorCount}";
+        var kind = $"frames-aspect-v6-{layout}-{fast}-{Environment.ProcessorCount}";
         var key = cache ? ScanCache.Key(m, kind) : null;
         var known = ScanCache.Frames(key, m);
         progress(0, known == null ? "定位游戏画面" : "复用本地识别结果");

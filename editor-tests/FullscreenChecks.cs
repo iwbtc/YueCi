@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -34,14 +35,62 @@ static partial class Program
                 hotkey.Invoke(panel,args);
                 if(!(bool)args[^1])throw new Exception("ignored shortcut");
             }
+            void PauseMenu(bool hide){
+                // Route Esc inside our synthetic window only. Never inject a
+                // desktop key or send an input message to another process.
+                void OpenMenu(object sender,KeyEventArgs e){
+                    if(e.Key!=System.Windows.Input.Key.Escape)return;
+                    timer.Stop();
+                    sample.Background=Brushes.DarkSlateGray;
+                }
+                bool Running()=>panel.IsRecording&&panel.Toggle.IsEnabled;
+                bool Waiting()=>Running()&&!panel.Pin.IsEnabled&&panel.Badge.Text.Contains("等待画面");
+                sample.KeyDown+=OpenMenu;
+                try{
+                    var source=PresentationSource.FromVisual(sample)!;
+                    sample.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,source,Environment.TickCount,
+                        System.Windows.Input.Key.Escape){RoutedEvent=Keyboard.KeyDownEvent});
+                    Check(!timer.IsEnabled&&sample.IsVisible&&Running(),"Esc opened the synthetic game menu");
+                    long since=Environment.TickCount64;
+                    Until(()=>Environment.TickCount64-since>=1500||!Running());
+                    Check(Running(),"frozen Esc menu keeps recording");
+                    if(hide){
+                        // Simulate opening Start over a fullscreen game. Hide
+                        // the test surface without activating another window.
+                        current=IntPtr.Zero;
+                        sample.Hide();
+                        long hiddenSince=Environment.TickCount64;
+                        Until(()=>Waiting()||!Running(),5);
+                        Check(Waiting(),"hidden game waits for picture with manual stop available");
+                        Key(83);
+                        Check(Waiting(),"Ctrl+F10 only reports the waiting state");
+                        Until(()=>Environment.TickCount64-hiddenSince>=5500||!Running());
+                        Check(Waiting(),"recording still waits after the game is hidden for 5.5 seconds");
+                    }
+                }finally{
+                    sample.KeyDown-=OpenMenu;
+                    if(!sample.IsVisible)sample.Show();
+                    current=target.Hwnd;
+                    timer.Start();
+                }
+                Until(()=>panel.Pin.IsEnabled&&target.Active||!Running());
+                Check(Running()&&panel.Pin.IsEnabled&&panel.Badge.Text.Contains("采集")&&
+                    target.Active&&new WindowInteropHelper(sample).Handle==target.Hwnd,
+                    "same game window resumes capture and manual marking after Esc");
+            }
             void Finish(int expected){
                 Until(()=>panel.Pin.IsEnabled||!panel.IsRecording);
                 Check(panel.Pin.IsEnabled&&panel.Badge.Text.Contains("采集")&&panel.Targets.SelectedItem is Target t&&
                     t.Hwnd==target.Hwnd,"confirmed capture on intended game before first scan");
                 Key(83);
                 Check(panel.IsRecording&&panel.Pin.IsEnabled,"status key never stops recording");
-                Until(()=>panel.Clock.Text!="00:00:00"||!panel.IsRecording);
-                Check(panel.IsRecording,"first full block captured");
+                PauseMenu(expected==1);
+                Until(()=>panel.Clock.Text!="00:00:00"||!panel.Pin.IsEnabled);
+                Check(panel.IsRecording&&panel.Pin.IsEnabled,"first full block captured");
+                if(expected==2){
+                    Until(()=>(TimeSpan.TryParse(panel.Clock.Text,out var time)&&time.TotalSeconds>=8)||!panel.Pin.IsEnabled);
+                    Check(panel.IsRecording&&panel.Pin.IsEnabled,"two full blocks without HUD never stop recording");
+                }
                 Key(82);Key(81);Key(83);
                 Check(panel.Badge.Text.Contains("收尾")&&!panel.Pin.IsEnabled,"status during export remains read-only");
                 Until(()=>!panel.IsRecording,40);

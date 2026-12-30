@@ -18,8 +18,110 @@ record Settings(double Threshold = .75, double Radius = .72, double Pad = .23, d
 static class Planner
 {
     const int H = Reader.Hz;
+    internal const int ResultPopupFrames = 12 * H;
     record Node(int Start, int End, int Num, int Score, Node? Prev);
     record Event(int Death, int Spawn, Sample Pos, int Count);
+
+    // Correct only a reading bracketed by the same count. A trailing
+    // majority alone would move a genuine death several frames later.
+    // The short-window ballot always sees the original frames.
+    static List<Sample> CleanReadings(List<Sample> a)
+    {
+        List<Sample>? copy = null;
+        void Correct(int index, int value)
+        {
+            copy ??= new List<Sample>(a);
+            copy[index] = copy[index] with { Count = value };
+        }
+        for (int start = 0, end; start < a.Count; start = end)
+        {
+            int value = a[start].Count;
+            end = start + 1;
+            while (end < a.Count && a[end].Count == value) end++;
+            if (start == 0 || end == a.Count) continue;
+            if (value == -1)
+            {
+                // A single unreadable, undimmed frame between HUD samples
+                // isn't a second scene. Keep it unknown, not a fabricated
+                // position or death. Do not absorb menus or result cards.
+                if (end-start == 1 && a[start].DimLevel == 0 && !a[start].Result &&
+                    a[start-1].Count >= 0 && a[end].Count >= 0)
+                    Correct(start, a[start-1].Count == a[end].Count ? a[end].Count : -2);
+                continue;
+            }
+            if (end-start == 1 && start >= 2 && end+1 < a.Count &&
+                a[start].X < 0 && a[start].Y < 0 && !a[start].Result &&
+                a[start-2].Count == -1 && a[start-1].Count == -1 &&
+                a[end].Count == -1 && a[end+1].Count == -1)
+            {
+                // Conversely a spurious digit without either coordinate
+                // should not split one fade into two separate transitions.
+                Correct(start,-1);
+                continue;
+            }
+            if (end - start > 4) continue;
+            if (end-start == 1 && value == 0 && a[start-1].Count > 0 && a[end].Count == a[start-1].Count &&
+                !a[start].Result && a[start].DimLevel == 0 && a[start].Dist(a[start-1]) < .2)
+            {
+                Correct(start,a[end].Count);
+                continue;
+            }
+            for (int i = start; i < end; i++)
+            {
+                int lo = Math.Max(0,i-4), hi = Math.Min(a.Count,i+5);
+                int candidate = -1, balance = 0;
+                for (int j = lo; j < hi; j++)
+                {
+                    int c = a[j].Count;
+                    if (c == -1 || a[j].Result) { candidate = -1; break; }
+                    if (balance == 0) candidate = c;
+                    balance += candidate == c ? 1 : -1;
+                }
+                if (candidate < 0 || candidate == value) continue;
+                int left = 0, right = 0;
+                for (int j = lo; j < start; j++) if (a[j].Count == candidate) left++;
+                for (int j = end; j < hi; j++) if (a[j].Count == candidate) right++;
+                if (left > 0 && right > 0 && left+right >= 5) Correct(i,candidate);
+            }
+        }
+        // Restore a single bad axis only on an otherwise smooth path.
+        // Both neighbours must agree on life and position. Never
+        // interpolate through a death or replace both axes at once.
+        for (int i = 1; i+1 < a.Count; i++)
+        {
+            var left = a[i-1]; var here = a[i]; var right = a[i+1];
+            if (here.Count < 0 || here.Count != left.Count || here.Count != right.Count ||
+                here.Result || here.DimLevel != 0 || left.Dist(right) > .55) continue;
+            double x = (left.X+right.X)/2, y = (left.Y+right.Y)/2;
+            bool fixY = Math.Abs(here.X-x) < .22 && (here.Y < 0 || Math.Abs(here.Y-y) > 1.2);
+            bool fixX = Math.Abs(here.Y-y) < .22 && (here.X < 0 || Math.Abs(here.X-x) > 1.2);
+            if (!fixX && !fixY) continue;
+            copy ??= new(a);
+            copy[i] = fixX ? copy[i] with { X = x } : copy[i] with { Y = y };
+        }
+        // A comment covering the skull can leave only the clock visible
+        // for several seconds. Require continuous movement at both edges
+        // and the same nonzero count on both sides. Never cross a menu.
+        var frames = copy ?? a;
+        for (int start = 0, end; start < frames.Count; start = end)
+        {
+            end = start+1;
+            if (frames[start].Count != 0 || frames[start].Result) continue;
+            while (end < frames.Count && frames[end].Count == 0 && !frames[end].Result) end++;
+            if (start == 0 || end == frames.Count || end-start <= 4 || end-start > H*8) continue;
+            bool Connected(int i, int j, int step)
+            {
+                if (frames[i].Dist(frames[j]) <= .6) return true;
+                return (uint)(j+step) < (uint)frames.Count && frames[j].Count != -1 &&
+                       frames[i].Dist(frames[j+step]) <= .75;
+            }
+            if (!Connected(start,start-1,-1) || !Connected(end-1,end,1)) continue;
+            int before = EdgeCount(frames,start-1,-1);
+            if (before > 0 && before == EdgeCount(frames,end,1))
+                for (int k = start; k < end; k++) Correct(k,before);
+        }
+        return copy ?? a;
+    }
     // Link stable OCR runs. A real counter tends to increase one step at a time.
     static List<Node> Track(List<Sample> a, int start, int end)
     {
@@ -72,6 +174,11 @@ static class Planner
                 while (k < bound && a[j].Dist(a[k]) < .02) k++;
                 if (k - j >= 4 && k < bound && a[k].Dist(a[j]) > .6 && a[k + 1].Dist(a[j]) > .6)
                 {
+                    // Two copies of a bad digit can appear after a real
+                    // landing. Don't advance the start if motion resumes
+                    // from the stationary position immediately afterwards.
+                    if (k+3 < limit && a[j].Dist(a[k+2]) < .4 &&
+                        a[j].Dist(a[k+3]) < .55 && a[k].Dist(a[k+2]) > .8) return j;
                     if (a[k].Dist(a[k + 1]) > .6 && k + 2 < limit && a[k + 1].Dist(a[k + 2]) < .4) return k + 1;
                     return k;
                 }
@@ -82,6 +189,16 @@ static class Planner
     }
     static Sample Stable(List<Sample> a, int index, int end)
     {
+        if (index+5 < end && a[index].Dist(a[index+1]) > .9)
+        {
+            for (int i = index; i <= index+2; i++)
+            {
+                if (!a[i].Valid) continue;
+                int hits = 0;
+                for (int j = i+1; j < Math.Min(end,index+9) && a[j].Count == a[i].Count; j++)
+                    if (a[i].Dist(a[j]) < .5 && ++hits >= 2) return a[i];
+            }
+        }
         if (index + 2 < end && (!a[index].Valid || (a[index].Dist(a[index + 1]) > 1 && a[index + 1].Dist(a[index + 2]) < .5))) return a[index + 1];
         return a[index];
     }
@@ -109,11 +226,60 @@ static class Planner
         return guess;
     }
     // A player can leave the death marker on screen before restarting.
-    // Ignore a noisy coordinate jump inside that freeze only when the
-    // character then lands back on the previously known checkpoint.
-    static int CheckRestart(List<Sample> a, int death, int guess, int limit, Sample checkpoint)
+    // Check a noisy jump inside that freeze against the landing and the
+    // previous checkpoint. The next flag can be new to this attempt.
+    static int CheckRestart(List<Sample> a, int death, int guess, int limit, Sample checkpoint, int count)
     {
-        var impact = a[death];
+        // Deaths can backdate a counter change to the start of a freeze.
+        // The first frozen sample may still show the old or obscured count.
+        var impact = a[death] with { Count = count };
+        // White scenery can hide the new count until the player is already
+        // back at the flag. Do not advance into the first jump in that case.
+        if (death + 2 < limit && impact.Dist(checkpoint) < .35 &&
+            impact.Dist(a[death+1]) < .25 && impact.Dist(a[death+2]) < .35)
+            for (int j = death-1; j >= Math.Max(3,death-3); j--)
+                if (a[j].Valid && a[j].Dist(impact) > .8 && a[j].Dist(a[j-3]) < .15) return death;
+
+        // A bad axis during a frozen impact can look like the restart.
+        // Require a stable landing and a cluster of stationary samples
+        // before it. When returning to the known flag one axis suffices.
+        if (guess <= death + 5 && a[guess].Dist(checkpoint) > .65)
+        {
+            for (int i = Math.Max(guess+1,death+5); i < Math.Min(limit-3,death+20); i++)
+            {
+                var pos = a[i];
+                if (!pos.Valid || pos.Count != impact.Count || pos.Dist(a[i-1]) < .8) continue;
+                int stable = 0;
+                for (int m = i+1; m < Math.Min(i+6,limit); m++)
+                    if (pos.Dist(a[m]) < .16 + .1*(m-i)) stable++;
+                bool delayed = stable < 3;
+                if (delayed)
+                {
+                    // A particle can obscure alternating axes on landing.
+                    // Verify the exact landing in the next few samples.
+                    int settled = 0;
+                    for (int m = i+1; m < Math.Min(i+10,limit); m++)
+                        if (pos.Dist(a[m]) < .35) settled++;
+                    if (settled < 3) continue;
+                }
+                bool known = pos.Dist(checkpoint) < .32;
+                if (!known && (impact.Dist(pos) < .72 || pos.Dist(a[guess]) < .72)) continue;
+                int from = Math.Max(death, i-10);
+                for (int j = i-1; j >= i-4; j--)
+                {
+                    var p = a[j];
+                    if (!p.Valid || p.Dist(pos) < .8) continue;
+                    bool movedX = Math.Abs(p.X-pos.X) > 1, movedY = Math.Abs(p.Y-pos.Y) > 1;
+                    bool allowAxis = known || (delayed && movedX && movedY);
+                    int still = 0;
+                    for (int k = from; k < i; k++)
+                        if (p.Dist(a[k]) < .36 || allowAxis &&
+                            (movedX && Math.Abs(a[k].X-p.X) < .15 ||
+                             movedY && Math.Abs(a[k].Y-p.Y) < .15)) still++;
+                    if (still >= Math.Max(3, (i-from)*.5)) return i;
+                }
+            }
+        }
         if (!checkpoint.Valid || !impact.Valid || impact.Dist(checkpoint) < 1 || a[guess].Dist(checkpoint) < .5) return guess;
         int frozen = 0;
         for (int i = death; i < Math.Min(limit - 2, death + H * 3); i++)
@@ -153,7 +319,7 @@ static class Planner
             int next = j + 1 < nodes.Count ? nodes[j + 1].Start : end;
             int r = Respawn(a, d, next);
             r = CheckAxes(a,d,r,next);
-            r = CheckRestart(a, d, r, next, result.Count > 0 ? result[^1].Pos : Stable(a, start, end));
+            r = CheckRestart(a, d, r, next, result.Count > 0 ? result[^1].Pos : Stable(a, start, end), cur.Num);
             result.Add(new(d, r, Stable(a, r, end), cur.Num));
         }
         return result;
@@ -196,7 +362,7 @@ static class Planner
     static Ending? ResultDuring(List<Sample> a, int from, int to)
     {
         int end = 0;
-        for (int i = from; i < Math.Min(to, from + 5 * H);)
+        for (int i = from; i < Math.Min(to, from + (end == 0 ? 5 * H : ResultPopupFrames));)
         {
             if (!a[i].Result) { i++; continue; }
             int start = i++;
@@ -253,9 +419,15 @@ static class Planner
                 if (Math.Abs(V(i)-target)>.22 || a[i].DimLevel!=0) continue;
                 if (a[i].Valid && a[spawn].Valid && a[i].Dist(a[spawn])>.75) continue;
                 if (sound<0 && hidden<2 && a[i].Valid) continue;
-                int hits=0;
+                int hits=0, missing=0;
                 for (int j=Math.Max(start,i-3);j<Math.Min(stop,i+4);j++)
-                    if (Math.Abs(V(j)-target)<.38 && a[j].DimLevel==0) hits++;
+                {
+                    if (Math.Abs(V(j)-target)>=.38 || a[j].DimLevel!=0) continue;
+                    hits++;
+                    if (!a[j].Valid) missing++;
+                }
+                // An isolated dropout alone cannot confirm a one-axis save.
+                if (sound<0 && hidden<2 && missing<2) continue;
                 if (hits>=(sound<0?5:3)) { match=Math.Max(match,i); break; }
             }
         }
@@ -357,12 +529,9 @@ static class Planner
         return next;
     }
 
-    static bool RoomChange(List<Sample> a, int from, int to)
+    static bool SceneFade(List<Sample> a, int from, int to)
     {
         if (from < 3 || to + 2 >= a.Count || to - from < H / 2 || to - from > H * 3) return false;
-        var before = a[from - 1]; var after = a[to];
-        if (before.Count < 0 || before.Count != after.Count || a[from - 2].Count != before.Count ||
-            a[to + 1].Count != after.Count || !before.Valid || !after.Valid || before.Dist(after) < 1) return false;
         // A room transition dims progressively. A brief Esc/Tab overlay
         // keeps the HUD at a constant brightness, even when it hides a move.
         int peak = 0, fall = 0, ticks = 0;
@@ -373,6 +542,126 @@ static class Planner
             peak = Math.Max(peak, v); fall = Math.Max(fall, peak - v); ticks++;
         }
         return ticks >= 6 && fall >= 64;
+    }
+
+    // The HUD can blink once while the room is lighting back up.
+    // Never collect evidence across a second gap, menu or result screen.
+    static int EdgeLength(List<Sample> a, int first, int step, int limit)
+    {
+        int n = 0;
+        bool skipped = false;
+        for (; n < limit; n++)
+        {
+            int i = first + n*step;
+            if ((uint)i >= (uint)a.Count || a[i].Result) break;
+            if (a[i].Count != -1) continue;
+            if (skipped || n == 0 || (uint)(i+step) >= (uint)a.Count || a[i+step].Count < 0) break;
+            skipped = true;
+        }
+        return n;
+    }
+
+    // During a fade the clock can outlast the skull by a frame or two.
+    // Vote only at the edge of a transition, without altering the samples
+    // used for locating short deaths or carrying a count across a menu.
+    static int EdgeCount(List<Sample> a, int first, int step)
+    {
+        int n = EdgeLength(a,first,step,8), candidate = -1, balance = 0, valid = 0;
+        for (int j = 0; j < n; j++)
+        {
+            int value = a[first + j*step].Count;
+            if (value < 0) continue;
+            valid++;
+            if (balance == 0) candidate = value;
+            balance += value == candidate ? 1 : -1;
+        }
+        int votes = 0;
+        for (int j = 0; j < n; j++)
+            if (a[first + j * step].Count == candidate) votes++;
+        return candidate >= 0 && votes >= 4 && votes * 2 > valid ? candidate : -1;
+    }
+
+    // If the first life in the new room ends during loading there may be
+    // no audible save. Require a stationary entry, fade to black and back,
+    // and repeated readings of the new position and incremented count.
+    static bool PortalArrival(List<Sample> a, int from, int to, int count, Sample before)
+    {
+        if (from < 5 || !before.Valid) return false;
+        int stationary = 0;
+        for (int i = from-5; i < from; i++)
+            if (a[i].Dist(before) <= .2) stationary++;
+        if (stationary < 4) return false;
+        int dark = 0, rising = 0, peak = 0;
+        for (int i = from; i < to; i++)
+        {
+            int level = a[i].DimLevel;
+            if (level == 0) { dark++; continue; }
+            if (dark < 2 || level <= peak) continue;
+            peak = level; rising++;
+        }
+        if (rising < 5 || peak < 120) return false;
+        int limit = Math.Min(to+20,a.Count);
+        for (int i = to; i < limit && a[i].Count != -1; i++)
+        {
+            if (a[i].Count != count+1 || !a[i].Valid || a[i].Dist(before) < 2) continue;
+            int nearby = 0;
+            for (int j = i; j < limit && a[j].Count != -1; j++)
+                if (a[j].Count == count+1 && a[j].Dist(a[i]) < .9 && ++nearby >= 5) return true;
+        }
+        return false;
+    }
+
+    // Find two mutually consistent readings per axis on the SAME side
+    // of the fade. A missing Y must not discard a clean X (or vice versa).
+    static Sample EdgePosition(List<Sample> a, int first, int step)
+    {
+        int length = EdgeLength(a,first,step,5);
+        double Read(bool horizontal)
+        {
+            double V(int i) => horizontal ? a[i].X : a[i].Y;
+            for (int j = 0; j+1 < length; j++)
+            {
+                int i = first + j*step;
+                if (a[i].Count == -1) continue;
+                double x = V(i);
+                if (x < 0) continue;
+                for (int k = j+1; k < length; k++)
+                {
+                    int n = first + k*step;
+                    if (a[n].Count == -1) continue;
+                    if (Math.Abs(x-V(n)) < .6) return x;
+                }
+            }
+            return -1;
+        }
+        return new(a[first].Count, Read(true), Read(false));
+    }
+
+    static bool RoomChange(List<Sample> a, int from, int to, int[] cues, out bool sameLife)
+    {
+        var before = EdgePosition(a,from-1,-1); var after = EdgePosition(a,to,1);
+        sameLife = false;
+        int count = EdgeCount(a,from-1,-1);
+        if (count < 0 && before.Count >= 0 && a[from-2].Count == before.Count) count = before.Count;
+        if (count < 0) return false;
+        // A label can disappear off the edge when the new room loads.
+        // On a single axis require a larger, independently repeated move.
+        static bool Shift(double x, double y) => x >= 0 && y >= 0 && Math.Abs(x-y) >= 2;
+        if (before.Valid && after.Valid ? before.Dist(after) < 1 :
+            !Shift(before.X,after.X) && !Shift(before.Y,after.Y)) return false;
+        int next = EdgeCount(a,to,1);
+        sameLife = next == count || next < 0 && after.Count == count &&
+                   (a[to+1].Count == count || a[to+2].Count == count);
+        if (sameLife) return true;
+        // A visible arrival can independently confirm the room change.
+        // Keep the user's audio threshold for the sound-based path.
+        int cue = Array.BinarySearch(cues, from + (to-from)/2);
+        if (cue < 0) cue = ~cue;
+        if (cue >= cues.Length || cues[cue] > to + 2) return PortalArrival(a,from,to,count,before);
+        int matches = 0;
+        for (int i = to; i < Math.Min(to + 16, a.Count); i++)
+            if (a[i].Count == count+1 && a[i].Valid && ++matches >= 4) return true;
+        return false;
     }
 
     // Some portals have no fade. A large jump during one life is progress
@@ -398,7 +687,7 @@ static class Planner
 
     // Make this decision before the one-second session filter. The playable
     // HUD in a new room may only be readable for a fraction of a second.
-    static (Dictionary<int, Ending> wins, HashSet<int> bridges, int room, List<int> exits) Endings(List<Sample> a)
+    static (Dictionary<int, Ending> wins, HashSet<int> bridges, int room, List<int> exits) Endings(List<Sample> a, int[] cues)
     {
         Dictionary<int, Ending> wins = [];
         HashSet<int> bridges = [];
@@ -423,8 +712,31 @@ static class Planner
             {
                 room = end; roomStart = start;
             }
-            landing = RoomChange(a, end, i) ? i : -1;
-            if (landing>=0) exits.Add(end);
+            landing = -1;
+            if (!SceneFade(a,end,i)) continue;
+            // The trophy room sometimes flashes a partial HUD for only a
+            // handful of frames, interleaved with blanks. Associate its
+            // rating with the full run before the fade, even off the map.
+            int j = i, count = EdgeCount(a,end-1,-1);
+            if (count < 0) count = a[end-1].Count;
+            bool seen = false, changed = false;
+            for (; j < a.Count && j < i + H/2 && !a[j].Result; j++)
+            {
+                if (a[j].Count == count && count >= 0) seen = true;
+                else if (a[j].Count >= 0 && j > i && a[j-1].Count == a[j].Count) changed = true;
+            }
+            if (seen && !changed && j < a.Count && a[j].Result)
+            {
+                int limit = j;
+                while (limit < a.Count && a[limit].Count == -1) limit++;
+                if (ResultDuring(a, j, limit) is { } flash) { wins[end] = flash; continue; }
+            }
+            if (RoomChange(a, end, i, cues, out bool sameLife))
+            {
+                exits.Add(end);
+                // Only a living arrival can extend the successful run.
+                if (sameLife) landing = i;
+            }
         }
         if (room >= 0) bridges.Add(roomStart);
         return (wins, bridges, room, exits);
@@ -433,12 +745,13 @@ static class Planner
     public static Plan Build(List<Sample> a, List<double> sounds, Settings? options = null, bool reviewTail = false, Sample? nextStart = null)
     {
         var cfg = options ?? new();
+        a = CleanReadings(a);
         if (!cfg.UseAudio) sounds = [];
         var cueFrames = sounds.Select(time => (int)Math.Round(time * H)).Order().ToArray();
         int cursor = 0;
         List<Cut> clips = []; int deaths = 0;
         var sessions = new List<(int start, int end)>();
-        var (wins, bridges, room, exits) = Endings(a);
+        var (wins, bridges, room, exits) = Endings(a, cueFrames);
         int exitIndex=0;
         int firstWin = wins.Count == 0 ? int.MaxValue : wins.Keys.Min();
         const int dropout = 10;
@@ -510,7 +823,12 @@ static class Planner
                 {
                     if (gap.l >= right) break;
                     if (gap.r <= left) continue;
-                    if (gap.l - left >= 8) clips.Add(new(left / (double)H, gap.l / (double)H, "连续通过"));
+                    // A short idle respawn just before switching away can
+                    // otherwise become a standalone fragment of a later win.
+                    bool idle = gap.l > left && gap.l-left <= H*2 && a[left].Dist(a[gap.r]) < .18 &&
+                        exits.BinarySearch(gap.l) < 0 &&
+                        !Enumerable.Range(left,gap.l-left).Any(j => a[j].Valid && a[j].Dist(a[left]) > .3);
+                    if (!idle && gap.l - left >= 8) clips.Add(new(left / (double)H, gap.l / (double)H, "连续通过"));
                     left = gap.r;
                 }
                 if (right - left >= 8) clips.Add(new(left / (double)H, right / (double)H, why));
@@ -556,12 +874,28 @@ static class Planner
                 if (cfg.UseCoords && !last && ev.Pos.Valid && ev.Pos.Dist(origin) > cfg.Radius && stop - start >= 10)
                 {
                     bool corroborated = k + 1 < events.Count && ev.Pos.Dist(events[k + 1].Pos) < .52;
-                    int match = -1; double min = .53;
+                    // A very short first retry can hide the next spawn.
+                    // Require another return to the same flag within a second.
+                    if (!corroborated && k+2 < events.Count && events[k+2].Death-events[k+1].Spawn <= H &&
+                        events[k+1].Death-ev.Spawn <= H && ev.Pos.Dist(events[k+2].Pos) < .52)
+                        corroborated = true;
+                    int match = -1, fallback = -1;
+                    double min = .53, fallbackDistance = .53;
                     for (int i = start + 6; i < stop - 1; i++)
                     {
                         double d = ev.Pos.Dist(a[i]);
-                        if (d < min && a[i].Dist(a[i + 1]) < .52) { match = i; min = d; }
+                        if (d >= min) continue;
+                        if (a[i].Dist(a[i+1]) < .52) { match = i; min = d; }
+                        else if (corroborated && d < fallbackDistance && !a[i+1].Valid &&
+                                 i+2 < stop && a[i].Dist(a[i+2]) < .55)
+                        {
+                            fallback = i;
+                            fallbackDistance = d;
+                        }
                     }
+                    // A missing sample can rescue an otherwise lost approach,
+                    // but must not outrank two adjacent readings at the flag.
+                    if (match < 0) { match = fallback; min = fallbackDistance; }
                     if (match > 0 && (min < .23 || corroborated))
                     {
                         if (at >= 0 && Math.Abs(match - at) < H)
@@ -604,6 +938,16 @@ static class Planner
                 while(exitIndex<exits.Count && exits[exitIndex]<=start) exitIndex++;
                 int exit=-1;
                 while(exitIndex<exits.Count && exits[exitIndex]<=stop) exit=exits[exitIndex++];
+                // A checkpoint at the entrance belongs to the transition.
+                // Don't append a stationary sliver of the next failed life.
+                if (exit >= 0 && at >= exit && !last && reason == "复活坐标")
+                {
+                    int first = exit;
+                    while (first < at && a[first].Count == -1) first++;
+                    if (at-first <= H/2 && a[at].Dist(ev.Pos) < .3 &&
+                        !Enumerable.Range(first,at-first).Any(j => a[j].Valid && a[j].Dist(ev.Pos) > .65))
+                        at = -1;
+                }
                 if(!last && cfg.UseCoords && exit<0) exit=Portal(a,start,stop,ev.Pos);
                 int finish = e;
                 if (terminal)

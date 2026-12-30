@@ -22,9 +22,9 @@ static partial class Media {
  }
 }
 record Options(string Output,int Fps=50,int Buffer=120,bool Audio=true,bool Tail=true,bool Cpu=false,int Layout=1,string Music="",bool Remix=false,PawOptions? Paws=null,bool Indicator=true,bool Cues=true);
-enum CapturePhase { Block, Connected, Ended }
+enum CapturePhase { Block, Connected, Waiting, Resumed, Ended }
 record Report(double Time,int Saves,int Deaths,int Removed,int Kept,string Status,double? Progress=null,
- CapturePhase Phase=CapturePhase.Block,bool HudValid=true);
+ CapturePhase Phase=CapturePhase.Block,bool HudValid=true,IntPtr Handle=default);
 record Result(string Path,int Count,int Removed,double Saved,string Note){
  public IReadOnlyList<Cut> Cuts {get;init;}=[];
  public string? OriginalPath {get;init;}
@@ -39,7 +39,8 @@ record Target(int Pid,IntPtr Hwnd,string Label){
  [DllImport("user32.dll")]static extern bool IsIconic(IntPtr hwnd);
  [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
  [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr hwnd);
- public bool Active=>GetWindowThreadProcessId(Hwnd,out var p)>0&&p==Pid&&IsWindowVisible(Hwnd)&&!IsIconic(Hwnd);
+ public bool Exists=>GetWindowThreadProcessId(Hwnd,out var p)>0&&p==Pid;
+ public bool Active=>Exists&&IsWindowVisible(Hwnd)&&!IsIconic(Hwnd);
  // A fullscreen mode change can recreate the main window. Re-resolve its
  // PID and handle rather than trusting an earlier selection in the dropdown.
  public static Target? ForegroundGame(IntPtr handle){
@@ -81,6 +82,8 @@ sealed class Session {
  readonly Queue<double> marks=new();
  bool acceptingMarks=true;
  readonly HashSet<int> kept=[];
+ const int ReserveBlocks=60/Sec;
+ readonly SortedSet<int> pending=[];
  byte[] carry=[];
  int count,removed,edge;
  bool KeepOriginal=>opt.Buffer==0;
@@ -88,10 +91,12 @@ sealed class Session {
  internal long RequiredFreeBytes=>(1L<<30)+(KeepOriginal?3*capturedBytes:0);
  internal string? OriginalPath {get;private set;}
  bool gpuDecode;
- long anchor;
+ CaptureClock? clock;
  readonly PawTrack? paws;
  double Seconds=>samples.Count/(double)Hz;
- string Video(int i)=>Path.Combine(dir,$"v{i:D6}.mkv");
+ int repaired=-1;
+ string Part(int i)=>Path.Combine(dir,$"v{i:D6}.mkv");
+ string Video(int i)=>i==repaired?Path.Combine(dir,"recovered.mkv"):Part(i);
  string Pcm(int i)=>Path.Combine(dir,$"v{i:D6}.pcm");
  public string Folder=>dir;
  public Session(Options o,Action<Report> tell,ExportPreferences? shared=null,CutProfile? profile=null){
@@ -105,8 +110,7 @@ sealed class Session {
   dir=Path.Combine(opt.Output,stem+"_缓存");Directory.CreateDirectory(dir);
  }
  public bool Mark(){
-  var a=Interlocked.Read(ref anchor);
-  return a>0&&MarkAt((AudioTap.Now-a)/1e7);
+  return clock is { } active&&MarkAt(active.Time);
  }
  internal bool MarkAt(double time){
   lock(marks){
@@ -204,47 +208,122 @@ sealed class Session {
   DrainMarks();
   // Keep preview analysis bounded even when every source block is retained.
   if(KeepOriginal)capturedBytes+=new FileInfo(file).Length+(opt.Audio?pcm?.Length??0:0);
-  int begin=Math.Max(0,(i-(KeepOriginal?120:opt.Buffer)/Sec-8)*Sec*Hz);
+  int begin=Math.Max(0,(i-(KeepOriginal?120:opt.Buffer)/Sec-(pending.Count>0?ReserveBlocks:8))*Sec*Hz);
   var slice=samples.GetRange(begin,samples.Count-begin);
   var plan=Planner.Build(slice,sounds.Where(t=>t>=begin/(double)Hz).Select(t=>t-begin/(double)Hz).ToList(),Rules with{Tail=false});
   var recent=plan.Clips.Where(c=>c.Keep).Select(c=>c with{Start=c.Start+begin/(double)Hz,End=c.End+begin/(double)Hz}).ToList();
-  var protect=recent.Concat(locked);
-  if(!KeepOriginal && (edge+1)*Sec<=Seconds-opt.Buffer)
-   protect=protect.Concat(Planner.ProgressGaps(slice,plan.Clips).Select(c=>c with{Start=c.Start+begin/(double)Hz,End=c.End+begin/(double)Hz}));
-  while(!KeepOriginal&&(edge+1)*Sec<=Seconds-opt.Buffer){
-   double left=edge*Sec,right=left+Sec;
-   if(protect.Any(c=>c.Start<right+.25&&c.End>left-.25))kept.Add(edge);
-   else{File.Delete(Video(edge));File.Delete(Pcm(edge));removed++;}
-   edge++;
-  }
+  if(!KeepOriginal && (edge+1)*Sec<=Seconds-opt.Buffer)Reclaim(slice,begin,plan.Clips);
   File.WriteAllText(Path.Combine(dir,"进度.json"),JsonSerializer.Serialize(new{seconds=Seconds,kept,removed,recent,locked}));
-  string state=valid?"正在识别"+(gpuDecode?"  ·  NVDEC":"  ·  CPU 解码"):"未读到死亡数和坐标，请检查游戏界面或布局";
+  string state=valid?"正在识别"+(gpuDecode?"  ·  NVDEC":"  ·  CPU 解码"):
+   block.Count(x=>x.DimLevel>0)>block.Count/2?"录制中 · 等待菜单关闭":"录制中 · 未读到死亡数和坐标，请检查游戏界面或布局";
   if(KeepOriginal)state+=$"  ·  保留全程，已缓存 {capturedBytes/1048576d:F1} MB";
   report(new(Seconds,recent.Count,plan.Deaths,removed,KeepOriginal?count:kept.Count,state,HudValid:valid));
+ }
+ // The preview can only confirm a long run after the next checkpoint.
+ // Hold a bounded set of the original blocks, never decode them again
+ // or add an unconfirmed attempt to the edit.
+ internal void Reclaim(List<Sample> slice,int begin,List<Cut> clips){
+  const int block=Sec*Hz;
+  bool Overlap(int k,Cut c)=>c.Start<(k+1)*Sec+.25&&c.End>k*Sec-.25;
+  bool Selected(int k)=>k>=begin/block&&clips.Any(c=>c.Keep&&Overlap(k-begin/block,c))||locked.Any(c=>Overlap(k,c));
+  void Drop(int k){File.Delete(Video(k));File.Delete(Pcm(k));removed++;}
+  var gaps=Planner.ProgressGaps(slice,clips);
+  bool Protected(int k)=>Selected(k)||gaps.Any(c=>Overlap(k-begin/block,c));
+  pending.RemoveWhere(Protected);
+  var doubtful=UnconfirmedRooms(slice,clips);
+  while((edge+1)*Sec<=Seconds-opt.Buffer){
+   int k=edge++,local=k-begin/block;
+   if(Protected(k))kept.Add(k);
+   else if(doubtful.Any(c=>Overlap(local,c))||Unfinished(slice,local*block)){
+    kept.Add(k);pending.Add(k);
+    if(pending.Count>ReserveBlocks){
+     int oldest=pending.Min;pending.Remove(oldest);kept.Remove(oldest);Drop(oldest);
+    }
+   }else Drop(k);
+  }
+ }
+ static bool Unfinished(List<Sample> a,int start){
+  int last=a.Count-1;
+  if(start<0||last-start<Sec*Hz)return false;
+  // One unreadable sample at a block boundary must not discard a long run.
+  int anchor=last;
+  while(anchor>last-4&&(a[anchor].Count<0||!a[anchor].Valid))anchor--;
+  var pos=a[anchor];int matches=0,moving=0;
+  if(pos.Count<0||!pos.Valid||pos.Result)return false;
+  for(int i=last-Hz+1;i<=last;i++)
+   if(a[i].Count==pos.Count&&a[i].Valid&&a[i].Dist(pos)>.4)moving++;
+  if(moving<5)return false;
+  for(int i=start;i<start+Sec*Hz;i++)
+   if(a[i].Count==pos.Count&&a[i].Valid&&++matches>=5)return true;
+  return false;
+ }
+ // A complete fade, a changing position and gameplay before the fade
+ // justify a separate recovery copy even if the counter was unreadable.
+ internal static List<Cut> UnconfirmedRooms(List<Sample> a,List<Cut> clips){
+  List<Cut> result=[];
+  for(int i=0;i<a.Count;){
+   if(a[i].Count!=-1){i++;continue;}
+   int from=i;
+   while(i<a.Count&&a[i].Count==-1)i++;
+   if(from<Hz||i+3>=a.Count||i-from<Hz/2||i-from>3*Hz)continue;
+   var before=a[from-1];var after=a[i];
+   if(!before.Valid||!after.Valid||before.Dist(after)<1.5||
+      before.Dist(a[from-3])>.65||
+      Enumerable.Range(i,Math.Min(12,a.Count-i)).Count(j=>after.Dist(a[j])<.8)<3)continue;
+   double end=from/(double)Hz;
+   if(clips.Any(c=>c.Keep&&c.Start<end&&c.End>=end-.25))continue;
+   int peak=0,low=0,up=0,visible=0;
+   for(int j=from;j<i;j++){
+    int v=a[j].DimLevel;
+    if(v>0)visible++;
+    if(v>=120)peak++;
+    if(peak>=2&&v<=40)low++;
+    if(low>=2&&v>=100)up++;
+   }
+   if(up<2||visible<12)continue;
+   int origin=from,move=0,different=0,count=a[from-3].Count;
+   for(int j=from-1;j>=Math.Max(0,from-(ReserveBlocks-1)*Sec*Hz);j--){
+    if(a[j].Count==-1)break;
+    // Extra strokes from comments tend to inflate the value. Going
+    // backwards, only a sustained lower counter indicates an earlier life.
+    if(a[j].Count>=0&&a[j].Count<count&&count-a[j].Count<=3){
+     if(++different>=6)break;
+    }else different=0;
+    if(a[j].Valid&&before.Dist(a[j])>1)move++;
+    origin=j;
+   }
+   if(move>=8){
+    double start=origin/(double)Hz;
+    foreach(var c in clips)if(c.Keep&&c.Start<end)start=Math.Max(start,c.End);
+    if(end-start>=.25)result.Add(new(start,end,"换房待核对"));
+   }
+  }
+  return result;
  }
  public async Task<Result> Live(Target target,Func<bool> stopping,CancellationToken ct){
   if(!target.Active)throw new Exception("请先恢复游戏窗口，最小化时无法采集。");
   ObserveSize(0,target.ClientSize);
   using var audioStop=new CancellationTokenSource();var tap=new AudioTap();
+  var timeline=clock=new CaptureClock(opt.Fps,Sec,opt.Audio?tap.Slice:null);
   Task? audio=null,animation=null;
   using var animStop=new CancellationTokenSource();
   var info=new ProcessStartInfo(Media.FF){WorkingDirectory=dir,RedirectStandardInput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true};
-  string graph=$"gfxcapture=hwnd={target.Hwnd}:max_framerate={opt.Fps}:width=-2:height=-2:capture_cursor=0:display_border=1:resize_mode=scale_aspect,showinfo=checksum=0,setpts=PTS-STARTPTS,fps={opt.Fps}";
+  string graph=$"gfxcapture=hwnd={target.Hwnd}:max_framerate={opt.Fps}:width=-2:height=-2:capture_cursor=0:display_border=1:resize_mode=scale_aspect,{CaptureClock.Filter(opt.Fps)}";
   if(opt.Cpu)graph+=",hwdownload,format=bgra,format=yuv420p";
   List<string> args=["-n","-hide_banner","-nostats","-filter_complex_threads","1","-filter_complex",graph];
   if(opt.Cpu)args.AddRange(["-c:v","libx264","-preset","ultrafast","-threads","2","-crf","18","-sc_threshold","0"]);
   else args.AddRange(["-c:v","h264_nvenc","-preset","p1","-tune","ll","-rc","vbr","-cq","18","-b:v","0","-no-scenecut","1","-colorspace","bt709","-color_range","tv"]);
-  args.AddRange(["-bf","0","-g",(Sec*opt.Fps).ToString(),"-f","segment","-segment_time","4","-reset_timestamps","1","v%06d.mkv"]);
+  args.AddRange(["-bf","0","-g",(Sec*opt.Fps).ToString(),"-f","segment","-segment_time","4","-segment_format_options","cluster_time_limit=250:flush_packets=1","-reset_timestamps","1","v%06d.mkv"]);
   foreach(var a in args)info.ArgumentList.Add(a);
   using var proc=new Process{StartInfo=info};var errors=new StringBuilder();bool started=false;
   using var owner=new CaptureJob();
   proc.ErrorDataReceived+=(_,e)=>{
    string line=e.Data??"";
-   if(line.Contains("Parsed_showinfo")&&line.Contains("pts_time:"))Interlocked.CompareExchange(ref anchor,AudioTap.Now,0);
+   if(line.Contains("Parsed_showinfo")&&line.Contains("pts_time:"))timeline.Observe(line,AudioTap.Now);
    else if(!line.Contains("showinfo")&&errors.Length<5000)errors.AppendLine(line);
   };
   string note="";int i=0;
-  byte[]? AudioFor(int index)=>opt.Audio?tap.Slice(Interlocked.Read(ref anchor),(long)index*Sec*48000,Sec*48000):null;
+
   try{
    if(opt.Audio){
     audio=Task.Factory.StartNew(()=>tap.Record(target.Pid,audioStop.Token),TaskCreationOptions.LongRunning);
@@ -252,37 +331,53 @@ sealed class Session {
    }
    proc.Start();started=true;owner.Track(proc);proc.BeginErrorReadLine();
    if(paws!=null)animation=Task.Factory.StartNew(()=>{
-    while(Interlocked.Read(ref anchor)==0)if(animStop.Token.WaitHandle.WaitOne(4))return;
-    paws.Observe(target.Hwnd,Interlocked.Read(ref anchor),animStop.Token);
+    while(timeline.LastWall==0)if(animStop.Token.WaitHandle.WaitOne(4))return;
+    paws.Observe(target.Hwnd,timeline,animStop.Token);
    },TaskCreationOptions.LongRunning);
    try{proc.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
    var timer=Stopwatch.StartNew();
-   long lastFrame=0;bool linked=false;
+   long lastBlock=0;bool linked=false,waiting=false;
    while(!proc.HasExited&&!stopping()){
     ct.ThrowIfCancellationRequested();
     if(audio?.IsFaulted==true)break;
-    if(!target.Active){note="游戏退出或最小化，已停止采集。";break;}
-    long start=Interlocked.Read(ref anchor);
-    if(start>0)ObserveSize((AudioTap.Now-start)/1e7,target.ClientSize);
-    if(!linked&&Interlocked.Read(ref anchor)>0&&File.Exists(Video(0))){
-     linked=true;report(new(0,0,0,0,0,"已连接游戏窗口，正在分析第一段画面…",Phase:CapturePhase.Connected));
+    bool active=target.Active;
+    if(!active&&!target.Exists){note="游戏窗口已关闭，正在保存录像。";break;}
+    long now=AudioTap.Now,last=timeline.LastWall;
+    bool fresh=last>0&&now-last<10_000_000;
+    // A hidden or minimized HWND is still the chosen game. Do not tear down
+    // gfxcapture or switch to a desktop, a second game or a different PID.
+    if(!active||linked&&!fresh){
+     timeline.Hold(now);
+     if(!waiting){
+      waiting=true;
+      report(new(Seconds,0,0,removed,0,active?"等待游戏画面 · 恢复后自动续录":"游戏已隐藏 · 切回后自动续录",
+       Phase:CapturePhase.Waiting,Handle:target.Hwnd));
+     }
+    }else if(fresh&&(!linked||waiting)&&(linked||File.Exists(Video(0)))){
+     report(new(Seconds,0,0,removed,0,linked?"游戏画面已恢复，继续录制。":"已连接游戏窗口，正在分析第一段画面…",
+      Phase:linked?CapturePhase.Resumed:CapturePhase.Connected,Handle:target.Hwnd));
+     linked=true;waiting=false;lastBlock=timer.ElapsedMilliseconds;
     }
-    if(Interlocked.Read(ref anchor)>0&&File.Exists(Video(i+1))){
-     Ingest(i,AudioFor(i),false,ct);i++;
-     lastFrame=timer.ElapsedMilliseconds;
+    if(!waiting&&last>0)ObserveSize(timeline.Time,target.ClientSize);
+    if(last>0&&File.Exists(Video(i+1))){
+     Ingest(i,timeline.Read(i),false,ct);i++;
+     lastBlock=timer.ElapsedMilliseconds;
      // Leave room for the original and temporary files used to export the edit.
      if(new DriveInfo(Path.GetPathRoot(dir)!).AvailableFreeSpace<RequiredFreeBytes){
       note=KeepOriginal?"为原片和成片预留空间，已提前停止录制。":"剩余空间低于 1 GB。";break;
      }
-    }else if(timer.ElapsedMilliseconds-lastFrame>12500){note="游戏未提供新画面，已停止。";break;}
+    }else if(!waiting&&timer.ElapsedMilliseconds-lastBlock>12500){
+     note=linked?"编码器没有写入新视频块，已停止。":"未能连接游戏画面，已停止。";break;
+    }
     await Task.Delay(130,ct);
    }
+   if(note==""&&proc.HasExited&&!stopping())note="游戏窗口的采集进程已结束。";
    report(new(Seconds,0,0,removed,0,note,Phase:CapturePhase.Ended));
    animStop.Cancel();
    if(!proc.HasExited){try{proc.StandardInput.WriteLine("q");proc.StandardInput.Flush();}catch(IOException){}
-    if(!proc.WaitForExit(3500)){proc.Kill();note="游戏画面中断，仅处理已写完的视频块。";}}
+    if(!proc.WaitForExit(3500)){proc.Kill();note+="画面中断时仅保存了已写入的内容。";}}
    proc.WaitForExit();
-   note=CollectRemaining(AudioFor,proc.ExitCode!=0,errors.ToString(),note,ct);
+   note=CollectRemaining(timeline.Read,proc.ExitCode!=0,errors.ToString(),note,ct);
   }finally{
    animStop.Cancel();
    if(started&&!proc.HasExited){proc.Kill();proc.WaitForExit();}
@@ -297,7 +392,22 @@ sealed class Session {
   for(int i=count;File.Exists(Video(i))&&new FileInfo(Video(i)).Length>0;i++){
    bool last=!File.Exists(Video(i+1))||new FileInfo(Video(i+1)).Length==0;
    var pcm=audioFor(i);
-   try{Ingest(i,pcm,last,ct);}
+   try{
+    // While a minimized game has no frames, gfxcapture can block even after
+    // receiving q. A forced shutdown can leave the last MKV without a duration.
+    // Remux complete clusters only. Keep the source until export succeeds.
+    if(failed&&last){
+     try{Media.Probe(Video(i),ct);}
+     catch(InvalidDataException)when(!ct.IsCancellationRequested){
+      string fixedFile=Path.Combine(dir,"recovered.mkv");
+      Media.Command(["-n","-i",Part(i),"-map","0:v:0","-c:v","copy",fixedFile],ct);
+      var fixedMovie=Media.Probe(fixedFile,ct);
+      if(fixedMovie.Seconds<=0||fixedMovie.Seconds>Sec+.1)throw;
+      repaired=i;note+="已恢复末尾可读取的画面。";
+     }
+    }
+    Ingest(i,pcm,last,ct);
+   }
    catch(InvalidDataException)when(last&&!ct.IsCancellationRequested&&(i>0||failed)){
     note+="末尾视频块无法读取，已跳过。";break;
    }
@@ -454,10 +564,14 @@ sealed class Session {
   // available source blocks surrounding a suspicious join, without another
   // video encode or any extra capture-time work on the GPU.
   bool clean=true;
-  if(!backup && original==null){
-   var gaps=Planner.ProgressGaps(samples,wanted);
-   if(gaps.Count>0){
-    var blocks=RecoveryBlocks(gaps,count).Where(k=>File.Exists(Video(k))).ToArray();
+  if(original==null){
+   var gaps=backup?new List<Cut>():Planner.ProgressGaps(samples,wanted);
+   var rooms=UnconfirmedRooms(samples,wanted);
+   // A cut may use only the start of a block. The uncut fallback already
+   // includes every surviving block from edge onwards.
+   var held=RecoveryBlocks(rooms,count).Where(k=>(!backup||k<edge)&&File.Exists(Video(k))).TakeLast(ReserveBlocks).ToArray();
+   if(gaps.Count>0||held.Length>0){
+    var blocks=RecoveryBlocks(gaps,count).Where(k=>File.Exists(Video(k))).Union(held).Order().ToArray();
     if(blocks.Length==0)note+="疑似漏剪的位置已超出回看缓存。";
     else try{
      Say("正在另存可能漏掉的过程",.99);
@@ -468,7 +582,7 @@ sealed class Session {
      if(Math.Abs(saved.Seconds-expected)>.12 || saved.W!=first!.W || saved.H!=first.H || saved.Audio!=video.Audio)
       throw new InvalidDataException("补剪素材校验失败。");
      File.Move(bundle,path);
-     note+=$"有 {gaps.Count} 处进度变化，请核对。可用画面已另存为 {Path.GetFileName(path)}。";
+     note+="有可能漏掉的进度，请核对。可用画面已另存为 "+Path.GetFileName(path)+"。";
     }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException){
      clean=false;
      note+="成片已保存，补剪素材未能合并。缓存保存在 "+dir;
@@ -478,6 +592,7 @@ sealed class Session {
   if(clean)try{
    File.Delete(art);
    for(int k=0;k<count;k++){File.Delete(Video(k));File.Delete(Pcm(k));}
+   if(repaired>=0&&repaired<count)File.Delete(Part(repaired));
    if(File.Exists(Video(count))&&new FileInfo(Video(count)).Length==0)File.Delete(Video(count));
    File.Delete(list);File.Delete(pcm);File.Delete(bundle);File.Delete(Path.Combine(dir,"进度.json"));Directory.Delete(dir);
   }catch(Exception e)when(e is IOException or UnauthorizedAccessException){note+="部分缓存未清理。";}

@@ -19,7 +19,7 @@ final class ScanStore {
     ScanStore(File dir,byte[] identity,int ticks,ScanRules cfg)throws IOException{
         this.dir=dir;this.identity=identity;this.ticks=ticks;
         // Keep the independent audio cache, replace the older visual records.
-        visual=path("frames-progress-v3-"+cfg.layout+"-"+cfg.fast,null);
+        visual=path("frames-progress-v4-"+cfg.layout+"-"+cfg.fast,null);
         audio=path("sound",cfg.effect);
     }
     static MessageDigest digest(){

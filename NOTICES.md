@@ -8,4 +8,4 @@ YueCi runs a separate, replaceable FFmpeg executable through the command line. F
 - [FFmpeg sources](https://github.com/FFmpeg/FFmpeg/tree/aa9f7a5289) · [Build scripts, patches and dependency sources](https://github.com/BtbN/FFmpeg-Builds/tree/a205323295fe2ab7b3b7c459c73cd5b025fdce48)
 - FFmpeg executable SHA-256 `5753211cc9ec161e603982dedd80ee176b8c2d94ad6cf56c3a415551da167b16`
 
-Android uses the system media APIs. The Windows 2.4.6 and Android 2.4.6 packages include the original game sound effects Jump, IW_Jump, IW_Jump2, IW_WallJump and Save for playback during remixing. No music, gameplay recordings or external keyboard cat skins are included. Theme illustrations were generated with AI. YueCi is an independent editing tool.
+Android uses the system media APIs. The Windows 2.4.10 and Android 2.4.10 packages include the original game sound effects Jump, IW_Jump, IW_Jump2, IW_WallJump and Save for playback during remixing. No music, gameplay recordings or external keyboard cat skins are included. Theme illustrations were generated with AI. YueCi is an independent editing tool.

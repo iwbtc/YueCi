@@ -16,6 +16,7 @@ Check(Planner.Build(run,[2],noTail with {UseAudio=false}).Clips.Count==0,"audio 
 Check(Planner.Build(run,[],reviewTail:true).Clips is [{Keep:false,Review:true}],"unconfirmed tail");
 Check(Cut.Stamp(90123)=="25:02:03.0","long timeline");
 ResultPanelChecks.Run();
+CounterChecks.Run();
 List<Sample> late=[..run,..Enumerable.Repeat(new Sample(2,6,12),9),..Enumerable.Repeat(new Sample(2,6.7,12),32)];
 Check(Planner.Build(late,[6.1],noTail).Clips is [{Reason:"极限存档"} lastFlag] && lastFlag.End==179/30d,
     "keep the approach when sound arrives after impact at a new checkpoint");
@@ -81,7 +82,7 @@ Check(Planner.Build(retrace.Select((p,i)=>i>289 && i<330?p with {Y=18}:p).ToList
 Check(Reader.Read(new byte[Reader.Size]).Count==-1,"empty HUD");
 // A minimal monochrome HUD, including the zero-death clock variant. Move
 // the same symbols down to simulate collectible counters appearing mid-level.
-static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool labels=true,bool limited=false)
+static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool labels=true,bool limited=false,bool hundreds=false)
 {
     var image=new byte[Reader.Size];
     void Box(int x,int y,int width,int height,byte color=255)
@@ -99,7 +100,26 @@ static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool 
     {
         Box(29,top+33,4,4,0); Box(44,top+33,4,4,0);
         byte ink=limited?(byte)150:(byte)255;
-        One(66,top+20,ink); One(82,top+20,ink);
+        One(66,top+20,ink);
+        if (hundreds)
+        {
+            // Draw two outlined zeroes. The second digit's right edge
+            // can fall inside the search strip for a challenge slash.
+            foreach (int x in new[]{82,99})
+            {
+                for (int i=3;i<=21;i++)
+                {
+                    int inset = Math.Max(0, Math.Abs(i-12)-5);
+                    Box(x+3+inset/2,top+20+i,2,1);
+                    Box(x+13-inset/2,top+20+i,2,1);
+                }
+                Box(x+5,top+22,8,2);
+                Box(x+5,top+40,8,2);
+            }
+            // The top of a scrolling comment touches the empty fourth cell.
+            Box(120,top+23,8,5);
+        }
+        else One(82,top+20,ink);
         if(limited)
         {
             for (int row=3;row<=22;row++) Box(99+(1630-27*row)/100,top+20+row,2,1,ink);
@@ -135,6 +155,7 @@ foreach(int counters in new[]{0,1,2})
 }
 Check(Hud(2,true,true)==new Sample(11,1,11),"ignore dim shapes behind the death counter");
 Check(Hud(2,true,limited:true)==new Sample(11,1,11),"read both digits before a coloured challenge limit");
+Check(Hud(0,true,hundreds:true).Count==100,"zeroes after 99 are digits, not challenge dividers");
 Check(Hud(1,true,level:36,labels:false).DimLevel==0,"dim icon without coordinates is not menu evidence");
 var esc=Hud(1,true,level:36);
 var tab=Hud(1,true,level:123);
@@ -184,10 +205,47 @@ Check(Planner.Build(room,[2],noTail,true).Clips is [{Keep:true,Reason:"换房通
 Check(Planner.Build([..transition,..Enumerable.Repeat(landing with {Count=2},25)],[],noTail,true).Clips.Count==0 &&
       Planner.Build([..run,..Enumerable.Repeat(tab,40),..Enumerable.Repeat(landing,25)],[],noTail,true).Clips.Count==0,
     "death and flat menu are not a room clear");
+List<Sample> arrivedDead=[..transition,landing with {Count=0},landing with {Count=44},
+    ..Enumerable.Repeat(landing with {Count=2},55)];
+Check(Planner.Build(arrivedDead,[7.1],noTail).Clips is [{Reason:"换房通过",End:6}] &&
+      Planner.Build(arrivedDead,[7.1],noTail with{UseAudio=false}).Clips.Count==0 &&
+      Planner.Build(arrivedDead.Select(p=>p.Count==2?p with{Count=3}:p).ToList(),[7.1],noTail).Clips.Count==0,
+    "save during the fade and a single immediate death preserve the previous room");
+// A room entry can go straight from a stationary portal to the first
+// death of the next room. Reproduce the unreadable edge digits and weak
+// audio without including a screen recording or any sound in the tests.
+byte[] levels=[161,149,149,132,132,115,115,103,103,87,75,75,58,58,41,41,29,
+    0,0,0,0,0,23,23,39,39,55,55,67,67,84,96,96,112,112,130,130,140,140,158];
+int[] blurry=[77,77,78,78,74,74,7,7,7,7,7,78,7,7,7,7,74,7,7,7];
+List<Sample> fadedPortal=[..run.Select(p=>p with{Count=6}),..Enumerable.Repeat(new Sample(6,6,12),8),
+    ..levels.Select(v=>blank with {DimLevel=v}),
+    ..blurry.Select((n,i)=>new Sample(n,i>=2 && i<=6?3:6,5.1)),
+    ..Enumerable.Repeat(new Sample(7,6,5.1),34)];
+var muted=noTail with {UseAudio=false};
+Check(Planner.Build(fadedPortal,[],muted).Clips is [{Start:0,Reason:"换房通过"} recovered] &&
+    recovered.End==188/30d,"keep the portal approach without audio when the first landing already shows a death");
+Check(Planner.Build(fadedPortal.Select(f=>f.Count==7?f with{Count=8}:f).ToList(),[],muted).Clips.Count==0 &&
+    Planner.Build(fadedPortal.Select((f,i)=>i>=210&&i<228?blank:f).ToList(),[],muted).Clips.Count==0,
+    "neither a larger count jump nor a one-way blackout confirms a silent arrival");
+List<Sample> lateGlitch=[..run.Select(p=>p with{Count=163}),..Enumerable.Repeat(new Sample(163,6,12),7),
+    new Sample(0,6,12),..levels.Select(v=>blank with {DimLevel=v}),
+    ..Enumerable.Range(0,60).Select(i=>new Sample(163,2+i*.08,10)),
+    ..Enumerable.Repeat(new Sample(164,7,10),9),..Enumerable.Repeat(new Sample(164,1,3),35)];
+Check(Planner.Build(lateGlitch,[],muted).Clips is [{Start:0,Reason:"换房通过"} crossed] &&
+    crossed.End==188/30d && lateGlitch[187].Count==0,
+    "a one-frame zero before the fade cannot erase a room clear or modify the raw samples");
+List<Sample> edgeRoom=[..transition,..Enumerable.Repeat(landing with{Y=-1},8),..Enumerable.Repeat(landing,35),
+    ..Enumerable.Repeat(landing with {Count=2},50)];
+Check(Planner.Build(edgeRoom,[],noTail).Clips is [{End:6}],"large stable X shift across fade when Y is off-screen");
 List<Sample> clear=[..transition,..Enumerable.Range(0,7).Select(i=>new Sample(1,7.68,5.01+.08*i)),
     ..Enumerable.Repeat(rating,5),..Enumerable.Repeat(blank,78),..Enumerable.Repeat(rating,33),..Enumerable.Repeat(blank,31)];
 Check(Planner.Build(clear,[],noTail,true).Clips is [{Keep:true,Reason:"通关界面",Start:0} pass,{Keep:true,Reason:"通关结算"} score] &&
     pass.End==231/30d && score.Start==311/30d && score.End==341/30d,"retain first completion and unobstructed result only");
+List<Sample> flash=[..transition,landing,blank,landing,landing,landing with{Count=16},
+    ..Enumerable.Repeat(rating,9),..Enumerable.Repeat(blank,270),..Enumerable.Repeat(rating,18)];
+flash[run.Count-1]=run[^1] with{X=-1};
+Check(Planner.Build(flash,[],noTail).Clips is [{Start:0,Reason:"通关界面"} first,{Reason:"通关结算"} second] &&
+    first.End==233/30d && second.Start==505/30d,"fragmented trophy HUD after an off-screen portal");
 Check(Planner.Build([..run,rating],[],noTail,true).Clips.Count==0 && !ResultScreen.Match(new byte[150*150]) &&
       !ResultScreen.Match(Enumerable.Repeat((byte)255,150*150).ToArray()),"single noisy frame and blank overlay rejected");
 List<Sample> browser=[..run,..Enumerable.Repeat(rating,60),..Enumerable.Repeat(new Sample(0,6,3),55)];
@@ -196,6 +254,66 @@ Check(Planner.Build([..browser,..run,..Enumerable.Repeat(rating,25)],[],noTail,t
 List<Sample> waiting=[..run,..Enumerable.Repeat(new Sample(2,6,12),9),..Enumerable.Repeat(new Sample(2,52,227),4),
     ..Enumerable.Repeat(new Sample(2,6,12),30),..Enumerable.Repeat(new Sample(2,0,12),36)];
 Check(Planner.Build(waiting,[]).Clips.Count==0,"OCR jump inside a frozen death does not invent a respawn");
+List<Sample> noisyImpact=[..run,new(2,9,1),..Enumerable.Repeat(new Sample(2,9,3),8),new(2,34,12),
+    ..Enumerable.Repeat(new Sample(2,0,12),12),..Enumerable.Repeat(new Sample(3,4,2),9),
+    ..Enumerable.Repeat(new Sample(3,0,12),32)];
+Check(Planner.Build(noisyImpact,[],noTail).Clips.Count==0,"a noisy freeze followed by a respawn is not a portal");
+List<Sample> newPoint=[..run,..Enumerable.Repeat(new Sample(2,7,9),4),..Enumerable.Repeat(new Sample(2,7,802),2),
+    ..Enumerable.Repeat(new Sample(2,5,12),12),..Enumerable.Repeat(new Sample(3,7,9),10),
+    ..Enumerable.Repeat(new Sample(3,5,12),36)];
+Check(Planner.Build(newPoint,[],noTail).Clips is [{Start:0,Reason:"复活坐标"}],
+    "two broken Y readings cannot hide a new checkpoint");
+// Keep raw samples reusable by the live recorder, the editor and the
+// automatic recovery check. Corrupt both sides of each decision in turn.
+List<Sample> Disturb(List<Sample> input,int index,Sample value)
+{
+    var changed=input.ToList();
+    changed[index]=value;
+    return changed;
+}
+bool SavedRoom(List<Sample> input) =>
+    Planner.Build(input,[],muted).Clips is [{Start:0,Reason:"换房通过"} c] && Math.Abs(c.End-188/30d)<.04;
+Check(new[]{184,186,187,228,229,231}.All(i=>
+    SavedRoom(Disturb(fadedPortal,i,blank)) &&
+    SavedRoom(Disturb(fadedPortal,i,fadedPortal[i] with{X=-1})) &&
+    SavedRoom(Disturb(fadedPortal,i,fadedPortal[i] with{Y=-1}))),
+    "one lost frame or axis on either side of a silent portal");
+Check(new[]{194,208,222}.All(i=>SavedRoom(Disturb(fadedPortal,i,new(0,-1,-1)))),
+    "one spurious digit in a fade does not split the room transition");
+var blinking=midRoom.ToList();
+blinking[220]=blinking[220] with{Count=0};
+blinking[221]=blank with{DimLevel=152};
+blinking[224]=blinking[225]=blinking[224] with{Count=0};
+Check(Planner.Build(blinking,[],muted).Clips is [{End:6,Reason:"换房通过" or "连续通过"}],
+    "a dim flicker at the new room followed by misread zeros");
+Check(Planner.Build([..transition,..Enumerable.Repeat(landing with{Count=2},24)],[],muted).Clips.Count==0 &&
+      Planner.Build([..run,..Enumerable.Repeat(esc,40),..Enumerable.Repeat(landing,40)],[],muted).Clips.Count==0,
+    "no room clear for a death without a confirmed portal or a flat menu");
+var comment=run.Select((v,i)=>i>=30 && i<130?v with{Count=0}:v).ToList();
+comment[89]=blank;
+var commentRaw=comment.ToArray();
+Check(Planner.Build(comment,[5],muted with{UseAudio=true}) is {Deaths:0,Clips:[{Start:0}]} &&
+    comment.SequenceEqual(commentRaw),"ignore a clock-only reading across an occlusion without modifying the recording");
+Check(Planner.Build([..run.Take(20),..run.Take(75).Select(v=>v with{Count=0,X=v.X+9}),
+    ..run.Skip(95)],[],muted).Deaths==1,"real zero-to-one counter change survives a position reset");
+Check(Planner.Build([..run.Take(80),..run.Take(5).Select(v=>v with{Count=2}),
+    ..run.Skip(85).Select(v=>v with{Count=3})],[],muted).Deaths==2,"two rapid consecutive deaths remain separate");
+Check(new[]{180,181,183,186,187,188,189}.All(i=>
+    Planner.Build(Disturb(newPoint,i,newPoint[i] with{Y=-1}),[],noTail).Clips is [{Start:0,Reason:"复活坐标"}]),
+    "one further lost coordinate near a noisy impact or landing");
+Check(Planner.Build(Disturb(newPoint,180,newPoint[180] with{Count=0}),[],noTail).Clips is [{Start:0,Reason:"复活坐标"}],
+    "backdating a death to an unreadable count keeps the verified landing");
+List<Sample> noisyDeparture=[..run,..Enumerable.Repeat(new Sample(2,9,4),9),
+    ..Enumerable.Repeat(new Sample(2,5,12),10),new(2,4.94,120),new(2,4.88,120),
+    ..Enumerable.Range(0,35).Select(i=>new Sample(2,4.8-.06*i,12))];
+Check(Planner.Build(noisyDeparture,[],noTail).Clips is [{Start:0,Reason:"复活坐标"}],
+    "a two-frame spike after a stable landing cannot move the spawn");
+List<Sample> crossing=[..run.Take(120),new(1,5,12),blank,..Enumerable.Repeat(new Sample(1,4.7,12),45),
+    new(1,5.05,12),new(1,5.16,12),..Enumerable.Repeat(new Sample(1,7,12),20),
+    ..Enumerable.Repeat(new Sample(2,9,4),9),..Enumerable.Repeat(new Sample(2,5,12),20),
+    ..Enumerable.Repeat(new Sample(3,8,5),9),..Enumerable.Repeat(new Sample(3,5,12),35)];
+Check(Planner.Build(crossing,[],noTail).Clips is [{Start:0,End:>5.5,Reason:"复活坐标"}],
+    "a dropout near the flag does not outrank two consecutive readings");
 var scratch=Directory.CreateTempSubdirectory("YueCi-Hud-");
 try {
     var key=Path.Combine(scratch.FullName,"hud.scn");

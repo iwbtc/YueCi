@@ -97,6 +97,38 @@ static class Program {
   rescue.CollectRemaining(_=>new byte[48000*4*4],false,"","",default);
   // Simulate two otherwise valid takes with missing progress between them.
   var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+  var rolling=new Session(options with{Buffer=60},_=>{});
+  var flight=(List<Sample>)typeof(Session).GetField("samples",flags)!.GetValue(rolling)!;
+  for(int i=0;i<40;i++){
+   File.WriteAllBytes(Part(rolling,i),[1]);
+   File.WriteAllBytes(Path.ChangeExtension(Part(rolling,i),".pcm"),[2]);
+   flight.AddRange(Enumerable.Range(0,120).Select(j=>new Sample(2,1+j*.02,1)));
+   if(i==15)flight[^1]=new Sample(-1,-1,-1);
+   rolling.Reclaim(flight,0,i>=20?[new Cut(0,3,"换房通过")]:[]);
+  }
+  Check(File.Exists(Part(rolling,0))&&File.Exists(Path.ChangeExtension(Part(rolling,0),".pcm"))&&
+   !File.Exists(Part(rolling,1))&&!File.Exists(Path.ChangeExtension(Part(rolling,1),".pcm"))&&
+   Directory.GetFiles(rolling.Folder,"*.mkv").Length==31,
+   "a late confirmed route survives while speculative storage stays at 15 extra blocks");
+  var dark=new Sample(-1,-1,-1);
+  List<Sample> uncertain=[..Enumerable.Range(0,90).Select(j=>new Sample(4,1+j*.05,3)),
+   ..Enumerable.Range(0,40).Select(j=>dark with{DimLevel=(byte)(8*Math.Abs(j-20))}),
+   ..Enumerable.Repeat(new Sample(7,10,4),40)];
+  Check(Session.UnconfirmedRooms(uncertain,[]) is [{End:3}] &&
+   Session.UnconfirmedRooms(uncertain,[new Cut(0,3,"换房通过")]).Count==0 &&
+   Session.UnconfirmedRooms(uncertain.Select(f=>f.Count==4?new Sample(4,5,3):f).ToList(),[]).Count==0 &&
+   Session.UnconfirmedRooms(uncertain.Select(f=>f.Count<0?dark with{DimLevel=90}:f).ToList(),[]).Count==0,
+   "rescue only an unselected moving approach across a fade, not a menu or idle screen");
+  var portal=new Session(options with {Buffer=60},_=>{});
+  for(int i=0;i<3;i++)File.Copy(black,Part(portal,i));
+  portal.CollectRemaining(_=>null,false,"","",default);
+  var path=(List<Sample>)typeof(Session).GetField("samples",flags)!.GetValue(portal)!;
+  for(int i=0;i<path.Count;i++)path[i]=uncertain[Math.Min(i,uncertain.Count-1)];
+   ((List<Cut>)typeof(Session).GetField("locked",flags)!.GetValue(portal)!).Add(new Cut(0,1,"手动保留"));
+  var rescuedRoom=portal.Finish("",default);
+  var restoredRoom=Path.ChangeExtension(rescuedRoom.Path,null)+"_补剪素材.mkv";
+   Check(rescuedRoom.Count==1&&rescuedRoom.Saved==1&&Inspect(restoredRoom)==(200,0d),
+    "an uncertain portal is rescued even when the first second of its block was selected");
   var samples=(List<Sample>)typeof(Session).GetField("samples",flags)!.GetValue(rescue)!;
   for(int i=0;i<samples.Count;i++)samples[i]=new Sample(2,1,1,Item1:(short)(i<7*30?3:5));
   var locked=(List<Cut>)typeof(Session).GetField("locked",flags)!.GetValue(rescue)!;
@@ -168,8 +200,9 @@ static class Program {
   var dir=Directory.CreateTempSubdirectory("越刺 live checks ").FullName;
   try{
    if(args.Contains("--capture")){
-    WindowCapture.Run(dir,args.Contains("--cpu"));return;
+    WindowCapture.Run(dir,args.Contains("--cpu"),args.Contains("--pause"),args.Contains("--stop-hidden"));return;
    }
+   PauseChecks.Run(dir,Check);
    var gate=new StartGate();
    var one=new Target(1,(IntPtr)11,"a");var two=new Target(2,(IntPtr)22,"b");
    Check(!gate.Confirm(one,0)&&gate.Expired(1,two.Hwnd)&&!gate.Confirm(two,5),"confirmation is scoped to the same game");

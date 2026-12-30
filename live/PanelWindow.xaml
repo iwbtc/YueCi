@@ -56,7 +56,7 @@
     <Button Name="Toggle" Content="开始实时剪辑" Foreground="#092C2A" Background="{StaticResource Mint}" FontWeight="Bold" FontSize="16" Height="51" Click="ToggleClick"/>
    </DockPanel>
    <TextBlock x:Name="Keys" TextWrapping="Wrap" Foreground="#82D5C4" FontSize="13"/>
-   <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#9DB3C6" FontSize="13" LineHeight="21" Text="每 4 秒分析一次。最小化游戏会结束采集，切换窗口时请保持游戏窗口展开。"/>
+   <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Foreground="#9DB3C6" FontSize="13" LineHeight="21" Text="每 4 秒分析一次。游戏最小化时等待，切回原窗口自动续录。"/>
   </StackPanel>
  </ScrollViewer>
 </Window>

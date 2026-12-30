@@ -13,7 +13,7 @@ namespace SpikeCut;
 
 internal enum CaptureSignal
 {
-    Ready, Confirm, Connecting, Recording, Marked, Finishing, Saved, Failed, Cancelled, Idle, NoHud
+    Ready, Confirm, Connecting, Recording, Marked, Finishing, Saved, Failed, Cancelled, Idle, NoHud, Waiting, Resumed
 }
 
 // The game keeps focus. This small surface belongs to YueCi, separate from
@@ -41,6 +41,7 @@ internal sealed class CaptureFeedback : IDisposable
     Border? badge, dot;
     TextBlock? caption;
     CaptureSignal signal;
+    CaptureSignal recordingStatus = CaptureSignal.Recording;
     string title = "";
     bool enabled = true, disposed;
     (int X, int Y, int W, int H)? bounds;
@@ -61,10 +62,15 @@ internal sealed class CaptureFeedback : IDisposable
     internal void Show(IntPtr target, CaptureSignal signal, string text = "", bool audible = true)
     {
         if (disposed) return;
-        if (this.target != target || signal is not (CaptureSignal.Recording or CaptureSignal.Marked or CaptureSignal.NoHud))
-            recording.Reset();
+        // Freeze elapsed time while no picture is arriving and keep it on resume.
+        if (signal == CaptureSignal.Waiting) recording.Stop();
+        else if (signal is CaptureSignal.Recording or CaptureSignal.Resumed or CaptureSignal.NoHud)
+        {
+            recordingStatus = signal == CaptureSignal.NoHud ? CaptureSignal.NoHud : CaptureSignal.Recording;
+            recording.Start();
+        }
+        else if (signal != CaptureSignal.Marked) recording.Reset();
         this.target = target;
-        if (signal == CaptureSignal.Recording) recording.Start(); // Rechecking status preserves the start time.
         this.signal = signal;
         title = string.IsNullOrWhiteSpace(text) ? Label(signal) : text;
         message.Restart();
@@ -78,6 +84,8 @@ internal sealed class CaptureFeedback : IDisposable
         CaptureSignal.Confirm => "再按 Ctrl + F8 开始 · 未选片段会删除",
         CaptureSignal.Connecting => "正在连接游戏…",
         CaptureSignal.Recording => "录制中",
+        CaptureSignal.Waiting => "画面中断 · 等待恢复",
+        CaptureSignal.Resumed => "已恢复录制",
         CaptureSignal.Marked => "已标记近 30 秒",
         CaptureSignal.Finishing => "已停止录制 · 正在保存",
         CaptureSignal.Saved => "已保存",
@@ -93,16 +101,16 @@ internal sealed class CaptureFeedback : IDisposable
         if (disposed || !enabled || target == IntPtr.Zero) { Stop(); return; }
         double duration = signal switch
         {
-            CaptureSignal.Recording => double.PositiveInfinity,
+            CaptureSignal.Recording or CaptureSignal.Waiting or CaptureSignal.NoHud => double.PositiveInfinity,
             CaptureSignal.Confirm => 8,
             CaptureSignal.Connecting => 18,
-            CaptureSignal.NoHud or CaptureSignal.Failed => 5,
+            CaptureSignal.Failed => 5,
             _ => 3
         };
         if (message.Elapsed.TotalSeconds >= duration)
         {
             if (!recording.IsRunning) { Stop(); return; }
-            signal = CaptureSignal.Recording;
+            signal = recordingStatus;
             title = Label(signal);
         }
         if (!timer.IsEnabled) timer.Start();
@@ -118,14 +126,15 @@ internal sealed class CaptureFeedback : IDisposable
             int available = area.Right - area.Left - pad * 2;
             if (available < 100 * scale.DpiScaleX) { Hide(); return; }
             var now = recording.Elapsed;
-            string label = signal == CaptureSignal.Recording
+            string label = signal is CaptureSignal.Recording or CaptureSignal.NoHud or CaptureSignal.Waiting or CaptureSignal.Resumed
                 ? $"{title}   {(int)now.TotalHours:00}:{now.Minutes:00}:{now.Seconds:00}" : title;
             if (caption!.Text != label)
             {
                 caption.Text = label;
                 dot!.Background = signal switch
                 {
-                    CaptureSignal.Recording or CaptureSignal.Failed => new SolidColorBrush(Color.FromRgb(255, 85, 101)),
+                    CaptureSignal.Recording or CaptureSignal.NoHud or CaptureSignal.Resumed or CaptureSignal.Failed
+                        => new SolidColorBrush(Color.FromRgb(255, 85, 101)),
                     CaptureSignal.Ready or CaptureSignal.Saved or CaptureSignal.Marked => Brushes.MediumSpringGreen,
                     CaptureSignal.Idle or CaptureSignal.Cancelled => Brushes.LightSlateGray,
                     _ => Brushes.Gold
@@ -198,9 +207,10 @@ internal sealed class CaptureFeedback : IDisposable
     {
         var (frequency, ms, repetitions) = s switch
         {
-            CaptureSignal.Recording => (1040, 75, 2),
+            CaptureSignal.Recording or CaptureSignal.NoHud or CaptureSignal.Resumed => (1040, 75, 2),
+            CaptureSignal.Waiting => (700, 145, 1),
             CaptureSignal.Finishing => (510, 220, 1),
-            CaptureSignal.Failed or CaptureSignal.NoHud => (340, 105, 3),
+            CaptureSignal.Failed => (340, 105, 3),
             CaptureSignal.Idle or CaptureSignal.Cancelled => (400, 95, 1),
             CaptureSignal.Marked => (1280, 80, 1),
             CaptureSignal.Saved => (810, 145, 1),

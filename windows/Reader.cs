@@ -131,6 +131,17 @@ static class Reader
                 total += center; hits++;
             }
             if (hits <= best) continue;
+            // The right arc of a zero can match the slash for 14 rows.
+            // Check the space before it for the other side of the loop.
+            int leftStroke = 0, cell = (int)Math.Round(66 + 16.5 * n);
+            for (int row = 7; row <= 17; row++)
+            {
+                int offset = (y + row) * Width + cell;
+                int peak = 0;
+                for (int j = 1; j <= 6; j++) peak = Math.Max(peak, p[offset + j]);
+                if (peak >= total / hits - 35 && peak - p[offset + 8] > 38) leftStroke++;
+            }
+            if (leftStroke >= 8) continue;
             length = n; ink = total / hits; best = hits;
         }
         return (length, ink > 210 ? 255 : ink);
@@ -148,19 +159,50 @@ static class Reader
         }
         return (short)count;
     }
+    // A bright tile alongside the last digit has a single edge. The
+    // narrow white strokes of digits fall off on both sides. Count such
+    // strokes below scrolling comments, allowing softened video edges.
     static bool HasStroke(byte[] p, int x, int y, int white)
     {
-        // The death counter is white with a dark outline. Reject scenery after
-        // its last digit, using the skull intensity to tolerate fading screens.
-        int lo = 255, hi = 0;
-        for (int i = 2; i < 22; i++) for (int j = 2; j < 14; j++)
+        int rows = 0, threshold = 2 * white / 3, contrast = white / 10;
+        for (int i = 6; i < 22; i++)
         {
-            int v = p[(y + i) * Width + x + j];
-            lo = Math.Min(lo, v); hi = Math.Max(hi, v);
-            if (hi * 4 >= white * 3 && (hi - lo) * 3 >= white) return true;
+            int start = (y + i) * Width + x;
+            for (int j = start + 2; j < start + 14; j++)
+            {
+                int v = p[j];
+                if (v < threshold || v - p[j-2] < contrast || v - p[j+2] < contrast) continue;
+                // Softer strokes still need a dark outline.
+                if (v * 4 < 3 * white && Math.Max(p[j-2], p[j+2]) > white / 2) continue;
+                if (++rows >= 8) return true;
+                break;
+            }
         }
         return false;
     }
+
+    // Only suppress a bright background when the stroke stays bright
+    // across the digit. Leave dark HUDs and faint recordings alone.
+    static int CounterFloor(byte[] p, int x, int y)
+    {
+        int margins = 0;
+        for (int row = y + 7; row <= y + 17; row += 5)
+        {
+            if (p[row * Width + x] >= 90) margins++;
+            if (p[row * Width + x + 15] >= 90) margins++;
+        }
+        if (margins < 2) return 0;
+        int ink = 255;
+        for (int row = y + 7; row <= y + 17; row += 5)
+        {
+            int peak = 0;
+            for (int j = 1; j < 15; j++) peak = Math.Max(peak, p[row * Width + x + j]);
+            if (peak < 175) return 0;
+            ink = Math.Min(peak, ink);
+        }
+        return ink - 105;
+    }
+
     // A menu dims the existing HUD. Look for the crossed X and the stem of Y
     // relative to the icon, without boosting a dark frame into an OCR result.
     static bool DimLabels(byte[] p, int shift, int level)
@@ -192,7 +234,17 @@ static class Reader
         for (int y = 0; y <= ExtraRows * Row; y += Row)
         {
             int head = mean(30, y+21) + mean(40, y+21);
-            if (head < 335) continue;
+            if (head < 335)
+            {
+                // System messages can cover the crown. Require two dark
+                // sockets, the bright bridge and chin, and a clock below.
+                if (mean(36, y+33) < 196 || mean(36, y+44) < 196 ||
+                    mean(29, y+33) > 60 || mean(44, y+33) > 60 ||
+                    mean(29, y+Row+33) + mean(44, y+Row+33) < 380 ||
+                    mean(36, y+Row+29) >= 199 || mean(36, y+Row+41) >= 210 ||
+                    mean(35, y+Row+35) <= 185) continue;
+                head = 2 * mean(36, y+44);
+            }
             int eyes = mean(29, y+33) + mean(44, y+33);
             if (eyes > 365 && mean(36, y+29) < 199 && mean(36, y+41) < 210 && mean(35, y+35) > 185 && mean(27, y+25) > 120)
                 clock = y;
@@ -203,7 +255,7 @@ static class Reader
             {
                 int x = (int)Math.Round(66 + 16.5 * i);
                 if (length < 0 && i > 0 && !HasStroke(p, x, y+20, head / 2)) break;
-                int d = Digit(p, x, y+20, ink);
+                int d = Digit(p, x, y+20, ink, length < 0 ? CounterFloor(p, x, y+20) : 0);
                 if (d >= 10) { if (length > 0) count = 0; break; }
                 count = count * 10 + d;
             }

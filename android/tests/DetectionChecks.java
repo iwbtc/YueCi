@@ -232,6 +232,8 @@ public final class DetectionChecks {
             d.hits.add(new SoundMatch.Hit(2,.761));
             ScanRules rules=new ScanRules();
             ScanStore store=new ScanStore(dir,new byte[]{1},240,rules);
+            check(!store.visual.equals(store.path("frames-progress-v3-"+rules.layout+"-"+rules.fast,null)) &&
+                    store.audio.equals(store.path("sound",rules.effect)),"rescan pre-2.4.10 video without discarding matching audio");
             store.store(d,false);store.store(d,true);
             d.frames.clear();d.hits.clear();
             check(store.load(d,false)&&continuous(d.frames,2)&&store.load(d,true),"cache preserves menus and audio");
@@ -382,5 +384,7 @@ public final class DetectionChecks {
             card(16,menu,1920,1080,1,1);
         }
         sampling();menus();endings();progress();challenge();audio(args[1]);cache();
+        ReaderParityChecks.run(args);
+        PlannerParityChecks.run();
     }
 }

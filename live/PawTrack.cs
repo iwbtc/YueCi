@@ -50,7 +50,7 @@ sealed class PawTrack(PawOptions options){
  static bool Down(int k)=>(GetAsyncKeyState(k)&0x8000)!=0;
  readonly List<PawFrame> frames=[];
  readonly int[] selected=options.Selected;
- public void Observe(IntPtr game,long start,CancellationToken ct){
+ public void Observe(IntPtr game,CaptureClock clock,CancellationToken ct){
   // Only the current visual chord matters. No text translation, hooks or keystroke files.
   int[] previous=[];List<int> current=[];bool stayed=false;
   while(!ct.IsCancellationRequested){
@@ -67,7 +67,7 @@ sealed class PawTrack(PawOptions options){
     if(!focused||(Down(17)&&(Down(119)||Down(120)))||(Down(18)&&Down(9)))current.Clear();
    }
    if(!previous.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(current))){
-    previous=current.ToArray();frames.Add(new((AudioTap.Now-start)/1e7,previous));
+    previous=current.ToArray();frames.Add(new(clock.Time,previous));
    }
    stayed=focused;
    if(ct.WaitHandle.WaitOne(focused?5:24))break;

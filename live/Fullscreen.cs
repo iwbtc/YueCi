@@ -67,6 +67,7 @@ public partial class PanelWindow
     CaptureFeedback? feedback;
     IntPtr captureHandle;
     bool receiving;
+    string? waitingForPicture;
     int missingHud;
     string toggleKey = "Ctrl + F8";
     long lastProbe;
@@ -175,8 +176,9 @@ public partial class PanelWindow
         if (busy)
         {
             if (stopped) Notify(CaptureSignal.Finishing);
+            else if (waitingForPicture != null) Notify(CaptureSignal.Waiting,waitingForPicture);
             else if (!receiving) Notify(CaptureSignal.Connecting);
-            else if (missingHud >= 2) Notify(CaptureSignal.Recording, "录制中 · 未读到坐标");
+            else if (missingHud >= 2) Notify(CaptureSignal.NoHud);
             else Notify(CaptureSignal.Recording);
             return;
         }

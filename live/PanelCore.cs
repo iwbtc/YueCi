@@ -37,7 +37,7 @@ public partial class PanelWindow {
  void ShowRetention(){
   bool full=BufferTime.SelectedIndex==3;
   RetentionNotice.Text=full?"保留完整录屏和成片，磁盘空间不足时会提前停录。":"未选片段会自动删除，无法恢复。重要挑战请选择「全程 + 原片」。";
-  Bar.ToolTip=full?"录制时保留全部视频块，停录后显示合成进度":"录制时显示回看缓存用量，停录后显示合成进度";
+  Bar.ToolTip=full?"录制时保留全部视频块，停录后显示合成进度":"录制时显示回看缓存用量。换房或长时间未存档时，可能额外暂存最多 60 秒画面。停录后显示合成进度。";
  }
  void ConnectHotkeys(){
   if(hook!=null)return;
@@ -173,7 +173,7 @@ public partial class PanelWindow {
   catch(Exception ex){Status.Text=ex.Message;}
  }
  void Mark(object sender,RoutedEventArgs e){
-  if(session==null||!Pin.IsEnabled||stopped)return;
+  if(session==null||!Pin.IsEnabled||stopped||waitingForPicture!=null)return;
   if(!session.Mark())return;
   lastMark=DateTime.UtcNow;Status.Text="已标记近 30 秒，停止时一起合成。";
   Notify(CaptureSignal.Marked);
@@ -209,7 +209,11 @@ public partial class PanelWindow {
   if(reason.Length>0){
    Status.Text=reason;
    Notify(CaptureSignal.Failed,reason);
-  }else Notify(CaptureSignal.Finishing);
+  }else{
+   if(waitingForPicture!=null)Status.Text="已停止录制，正在保存已采集的画面。";
+   Notify(CaptureSignal.Finishing);
+  }
+  waitingForPicture=null;
  }
  bool ApproveButton(bool arm){
   if(skipWarning)return true;
@@ -238,6 +242,25 @@ public partial class PanelWindow {
   bool exporting=r.Progress.HasValue;
   if(exporting&&!stopped)Stop();
   if(!stopped){
+   // Connection changes are not analysis blocks. Keep the last analyzed
+   // duration and counters visible until the next completed block arrives.
+   if(r.Handle!=IntPtr.Zero)captureHandle=r.Handle;
+   if(r.Phase==CapturePhase.Waiting){
+    waitingForPicture=string.IsNullOrWhiteSpace(r.Status)?"画面暂时中断，正在等待游戏恢复。":r.Status;
+    lastMark=default;Pin.IsEnabled=false;Badge.Text="●  等待画面";
+    Status.Text=waitingForPicture;
+    Notify(CaptureSignal.Waiting,waitingForPicture,audible:false);
+    return;
+   }
+   if(r.Phase==CapturePhase.Resumed||(r.Phase==CapturePhase.Connected&&waitingForPicture!=null)){
+    bool first=!receiving;
+    waitingForPicture=null;receiving=true;missingHud=0;lastMark=default;
+    Pin.IsEnabled=true;Badge.Text="●  采集中";
+    Status.Text=string.IsNullOrWhiteSpace(r.Status)?"游戏画面已恢复，继续录制。":r.Status;
+    Notify(first?CaptureSignal.Recording:CaptureSignal.Resumed,audible:first);
+    return;
+   }
+   if(waitingForPicture!=null)return;
    if(!receiving&&r.Phase==CapturePhase.Connected){
     receiving=true;Pin.IsEnabled=true;Badge.Text="●  采集中";
     Notify(CaptureSignal.Recording);
@@ -245,7 +268,7 @@ public partial class PanelWindow {
    if(receiving&&r.Phase==CapturePhase.Block){
     if(r.HudValid&&missingHud>=2)Notify(CaptureSignal.Recording,audible:false);
     missingHud=r.HudValid?0:missingHud+1;
-    if(missingHud==2)Notify(CaptureSignal.NoHud);
+    if(missingHud==2)Notify(CaptureSignal.NoHud,audible:false);
    }
   }else if(!exporting)return;
   Clock.Text=FormatClock(r.Time);
@@ -265,7 +288,7 @@ public partial class PanelWindow {
    Directory.CreateDirectory(output);
    SaveOptions(opt);
    if(new DriveInfo(Path.GetPathRoot(output)!).AvailableFreeSpace<2L*1024*1024*1024)throw new Exception("请换到至少剩余 2 GB 的磁盘。");
-   busy=true;stopped=false;receiving=false;missingHud=0;lastMark=default;
+   busy=true;stopped=false;receiving=false;waitingForPicture=null;missingHud=0;lastMark=default;
    UpdateActions();
    Clock.Text="00:00:00";Bar.Value=0;Counters.Text="0   /   0";Status.Text="正在连接游戏窗口，请不要最小化游戏。";Badge.Text="●  连接中";
    Notify(CaptureSignal.Connecting,audible:false);
@@ -284,7 +307,7 @@ public partial class PanelWindow {
    Notify(CaptureSignal.Failed,receiving?"录制或合成异常，请检查越刺":"未能开录，请检查越刺");
   }
   finally{
-   Bar.IsIndeterminate=false;session=null;busy=false;receiving=false;Pin.IsEnabled=false;
+   Bar.IsIndeterminate=false;session=null;busy=false;receiving=false;waitingForPicture=null;Pin.IsEnabled=false;
    UpdateActions();if(closing)host.Close();
   }
  }

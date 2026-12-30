@@ -26,7 +26,11 @@ final class Detector {
         }
         Point withResult(boolean value){return new Point(count,x,y,dimLevel,value,item1,item2);}
         boolean valid(){return x>=0 && y>=0;}
-        double dist(Point b){return valid()&&b.valid()?Math.hypot(x-b.x,y-b.y):1e4;}
+        double dist(Point b){
+            if(!valid()||!b.valid())return 1e4;
+            double dx=x-b.x,dy=y-b.y;
+            return Math.sqrt(dx*dx+dy*dy);
+        }
     }
     static final Point MISS=new Point(-1,-1,-1);
     final ArrayList<Point> frames=new ArrayList<>();
@@ -125,7 +129,17 @@ final class Detector {
                         hits>0&&Math.abs(center-total/hits)>32)continue;
                 total+=center;hits++;
             }
-            if(hits>best){length=n;ink=total/hits;best=hits;}
+            if(hits<=best)continue;
+            // The right side of a zero can resemble a challenge slash.
+            // Check for the matching left side of the loop.
+            int leftStroke=0,cell=(int)Math.rint(66+16.5*n);
+            for(int row=7;row<=17;row++){
+                int offset=(y+row)*WIDTH+cell,peak=0;
+                for(int j=1;j<=6;j++)peak=Math.max(peak,pixel[offset+j]);
+                if(peak>=total/hits-35&&peak-pixel[offset+8]>38)leftStroke++;
+            }
+            if(leftStroke>=8)continue;
+            length=n;ink=total/hits;best=hits;
         }
         counterInk=ink>210?255:ink;
         return length;
@@ -147,13 +161,37 @@ final class Detector {
     }
 
     boolean hasStroke(int x,int y,int white){
-        int lo=255,hi=0;
-        for(int i=2;i<22;i++)for(int j=2;j<14;j++){
-            int v=pixel[(y+i)*WIDTH+x+j];
-            lo=Math.min(lo,v);hi=Math.max(hi,v);
-            if(hi*4>=white*3&&(hi-lo)*3>=white)return true;
+        // Require contrast on both sides of the stroke, below the area
+        // where a scrolling comment can overlap an otherwise empty cell.
+        int rows=0,threshold=2*white/3,contrast=white/10;
+        for(int i=6;i<22;i++){
+            int start=(y+i)*WIDTH+x;
+            for(int j=start+2;j<start+14;j++){
+                int v=pixel[j];
+                if(v<threshold||v-pixel[j-2]<contrast||v-pixel[j+2]<contrast)continue;
+                if(v*4<3*white&&Math.max(pixel[j-2],pixel[j+2])>white/2)continue;
+                if(++rows>=8)return true;
+                break;
+            }
         }
         return false;
+    }
+    // Only reject light scenery if the digit itself is bright throughout.
+    int counterFloor(int x,int y){
+        int margins=0;
+        for(int row=y+7;row<=y+17;row+=5){
+            if(pixel[row*WIDTH+x]>=90)margins++;
+            if(pixel[row*WIDTH+x+15]>=90)margins++;
+        }
+        if(margins<2)return 0;
+        int ink=255;
+        for(int row=y+7;row<=y+17;row+=5){
+            int peak=0;
+            for(int j=1;j<15;j++)peak=Math.max(peak,pixel[row*WIDTH+x+j]);
+            if(peak<175)return 0;
+            ink=Math.min(peak,ink);
+        }
+        return ink-105;
     }
     boolean dimLabels(int shift,int level){
         int cross=0,stem=0;
@@ -175,7 +213,18 @@ final class Detector {
         for(int y=0;y<=2*ROW;y+=ROW){
             load(27,48,y+21,y+45);
             int head=mean(30,y+21)+mean(40,y+21);
-            if(head<335)continue;
+            if(head<335){
+                // An obscured skull still needs the eye sockets, bright
+                // bridge and chin and a matching clock just below it.
+                if(mean(36,y+33)<196||mean(29,y+33)>60||mean(44,y+33)>60)continue;
+                load(36,40,y+44,y+48);
+                if(mean(36,y+44)<196)continue;
+                load(29,48,y+ROW+29,y+ROW+45);
+                if(mean(29,y+ROW+33)+mean(44,y+ROW+33)<380||
+                        mean(36,y+ROW+29)>=199||mean(36,y+ROW+41)>=210||
+                        mean(35,y+ROW+35)<=185)continue;
+                head=2*mean(36,y+44);
+            }
             int eyes=mean(29,y+33)+mean(44,y+33);
             if(eyes>365&&mean(36,y+29)<199&&mean(36,y+41)<210&&mean(35,y+35)>185&&mean(27,y+25)>120)clock=y;
             if(eyes>185||head-eyes<270)continue;
@@ -185,7 +234,7 @@ final class Detector {
             for(int i=0;i<(digits>0?digits:6);i++){
                 int x=(int)Math.rint(66+16.5*i);
                 if(digits<0&&i>0&&!hasStroke(x,y+20,head/2))break;
-                int d=digit(x,y+20,counterInk,0);
+                int d=digit(x,y+20,counterInk,digits<0?counterFloor(x,y+20):0);
                 if(d>=10){if(digits>0)count=0;break;}
                 count=count*10+d;
             }
@@ -408,7 +457,62 @@ final class Detector {
         }
     }
     static final int STATISTICS_TAIL=8*HZ;
-    int lastHudTick=-6*HZ;
+    int ratingStart=-1,ratingUntil;
+    // Scanner.cs starts a rating probe only after real play. A trophy
+    // room may flash just one readable position after a short fade.
+    boolean beforeRating(int first){
+        if(first<3)return false;
+        Point last=frames.get(first-1);
+        if(last.count==0&&last.valid()&&first>=HZ){
+            int j=first-2;
+            while(j>=0&&frames.get(j).count==0&&last.dist(frames.get(j))<.05)j--;
+            if(j<first-HZ&&(j<0||frames.get(j).count==-1))return false;
+        }
+        if(last.count>=0&&frames.get(first-2).count!=-1&&frames.get(first-3).count!=-1)return true;
+        if(!last.valid())return false;
+        for(int j=first-2;j>=Math.max(2,first-2*HZ);j--){
+            int count=frames.get(j).count;
+            if(count>=0&&frames.get(j-1).count==count&&frames.get(j-2).count==count)return true;
+        }
+        return false;
+    }
+    boolean briefRating(int from,int to){
+        for(int i=from;i<to;){
+            if(!frames.get(i).result){i++;continue;}
+            int start=i++;
+            while(i<to&&frames.get(i).result)i++;
+            if(i-start>=2||i==to)return i-start<=HZ/2;
+        }
+        return false;
+    }
+    // Read the center during this decode, without a second seek. Only a
+    // brief first rating justifies checking behind a longer leaderboard.
+    boolean probeRating(int tick){
+        if(ratingStart<0){
+            ratingStart=tick;
+            while(ratingStart>0&&frames.get(ratingStart-1).count==-1)ratingStart--;
+            ratingUntil=beforeRating(ratingStart)?ratingStart+5*HZ:ratingStart;
+        }
+        if(tick>=ratingUntil&&ratingUntil==ratingStart+5*HZ)
+            ratingUntil=briefRating(ratingStart,ratingUntil)?ratingStart+Planner.RESULT_POPUP_FRAMES:ratingStart;
+        return tick<ratingUntil;
+    }
+    // A short interruption returning to the same attempt is only known
+    // after decoding its far edge. Exclude it just like ResultWindows.
+    void discardMenuRatings(){
+        for(int i=0;i<frames.size();){
+            if(frames.get(i).count!=-1){i++;continue;}
+            int start=i,dim=0;
+            while(i<frames.size()&&frames.get(i).count==-1){
+                if(frames.get(i).dimLevel>0)dim++;
+                i++;
+            }
+            int length=i-start;
+            if(length<2||start>0&&i<frames.size()&&length<2*HZ&&(length<=10||dim>=.4*length)
+                    &&frames.get(i).count==frames.get(start-1).count)
+                for(int k=start;k<i;k++)if(frames.get(k).result)frames.set(k,frames.get(k).withResult(false));
+        }
+    }
     void frame(Image image,int tick,int mode)throws IOException{
         Rect crop=image.getCropRect();
         Image.Plane y=image.getPlanes()[0];ByteBuffer data=y.getBuffer();
@@ -419,15 +523,15 @@ final class Detector {
     void framePlane(ByteBuffer data,int origin,int pitch,int increment,int w,int h,int tick,int mode)throws IOException{
         probeTick=tick;
         Point q=readPlane(data,origin,pitch,increment,w,h,mode);
-        if(q.valid()&&q.count>=0){
-            lastHudTick=tick;
-            if(tick>=totalTicks-STATISTICS_TAIL&&
-                    new ResultScreen(data,origin,pitch,increment,layout).matchStatistics())q=q.withResult(true);
-        }else if(q.count==-1&&tick-lastHudTick<=5*HZ&&
-                new ResultScreen(data,origin,pitch,increment,layout).match())q=q.withResult(true);
-        if(tick==frames.size()-1){frames.set(tick,q);return;}
         Point previous=!frames.isEmpty()&&tick-frames.size()<12?frames.get(frames.size()-1):MISS;
         while(frames.size()<tick)frames.add(previous);
+        if(q.count!=-1)ratingStart=-1;
+        if(q.valid()&&q.count>=0){
+            if(tick>=totalTicks-STATISTICS_TAIL&&
+                    new ResultScreen(data,origin,pitch,increment,layout).matchStatistics())q=q.withResult(true);
+        }else if(q.count==-1&&probeRating(tick)&&
+                new ResultScreen(data,origin,pitch,increment,layout).match())q=q.withResult(true);
+        if(tick==frames.size()-1){frames.set(tick,q);return;}
         frames.add(q);
     }
     // Challenge results keep the HUD visible. A frozen suffix and at least
@@ -458,6 +562,8 @@ final class Detector {
         for(Point p:frames)if(p.valid()&&p.count>=0)good++;
         if(good<Math.min(25,frames.size()*.4))
             throw new IOException("找不到左上角的死亡次数与 X、Y 坐标。请调整游戏布局，确认录屏中显示了这些信息。");
+        // Cached frames already carry confirmed statistics as blank results.
+        if(probeTick>0)discardMenuRatings();
         confirmStatistics(frames);
     }
     int deaths;
