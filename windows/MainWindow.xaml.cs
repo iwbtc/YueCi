@@ -52,6 +52,8 @@ public partial class MainWindow : Window
             FitTitle(); UpdateMotion();
             Opening();
             Palette.WarmImages();
+            if(liveSettingsPath==null)UpdateUi.Watch(this,()=>!Busy && !playing && recorder?.IsRecording!=true,
+                label=>{NewVersionDot.Visibility=UpdateUi.Available==null?Visibility.Collapsed:Visibility.Visible;PreferencesButton.ToolTip=label;});
         };
         Activated += (_,_) => UpdateMotion();
         Deactivated += (_,_) => { Air.Run(false); SummerMotion(false); };

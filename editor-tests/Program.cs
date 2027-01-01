@@ -206,6 +206,12 @@ static partial class Program
                         $"{name} capture controls fit horizontally");
                     Check((string)panel.Profile.SelectedValue == "50" && panel.PawIcon.Source != null &&
                         !panel.Pin.IsEnabled && panel.Toggle.IsEnabled, $"{name} idle profile and cat illustration");
+                    foreach (string mode in new[] {"light50","100","120"}) {
+                        panel.Profile.SelectedValue = mode;
+                        Check((string?)panel.Profile.SelectedValue == mode && panel.Toggle.IsEnabled,
+                            $"{name} recording profile {mode} available");
+                    }
+                    panel.Profile.SelectedValue = "50";
                     Check(Fits(panel.LossWarning,window.Shell)&&Fits(panel.Keys,window.Shell)&&panel.Keys.Text.Contains("F10")&&Fits(panel.Arm,window.Shell),
                         $"{name} loss warning and shortcuts fit");
                     Click(window,panel.SharedLink);

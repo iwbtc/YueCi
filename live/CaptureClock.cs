@@ -12,6 +12,21 @@ internal sealed class CaptureClock(int fps,int seconds,Func<long,long,int,byte[]
     int next;
     readonly Dictionary<int,(byte[] Data,int Length)> prefixes=new();
 
+    // WGC throttles window updates against the compositor. Asking for
+    // exactly 50 can yield a 20.8 or 25 ms interval on a 240 Hz panel.
+    // Leave headroom over 240 Hz so even slightly early refreshes arrive.
+    // The ceiling is NOT an encoding rate. Decimate on the GPU before
+    // any CPU transfer, and keep the original audio/key clock upstream.
+    internal static int InputLimit(int fps, bool cpu, bool light = false) =>
+        cpu || fps <= 30 ? 64 : light && fps == 50 ? 144 : 300;
+
+    internal static string Source(IntPtr hwnd, int fps, bool cpu, bool light = false)
+    {
+        int limit = InputLimit(fps,cpu,light);
+        return $"gfxcapture=hwnd={hwnd}:max_framerate={limit}:width=-2:height=-2:capture_cursor=0:display_border=1:resize_mode=scale_aspect,"
+            + Filter(fps) + (cpu ? ",hwdownload,format=bgra,format=yuv420p" : "");
+    }
+
     // Normalize to integer microseconds before showinfo. Collapse a gap over
     // half a second to a single frame; ordinary 50 Hz timing is untouched.
     internal static string Filter(int fps) =>

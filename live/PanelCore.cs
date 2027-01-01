@@ -88,7 +88,8 @@ public partial class PanelWindow {
   try{
    if(File.Exists(prefs)&&JsonSerializer.Deserialize<Options>(File.ReadAllText(prefs)) is Options p){
     if(Directory.Exists(p.Output))output=p.Output;
-    Profile.SelectedValue=p.Cpu?"cpu":p.Fps switch{30=>"30",60=>"60",_=>"50"};
+    Profile.SelectedValue=p.Cpu?"cpu":p.Fps switch{
+     50 when p.Light50=>"light50", 30 or 60 or 100 or 120=>p.Fps.ToString(CultureInfo.InvariantCulture), _=>"50"};
     RestoreLegacyCuts(p);
     int index=Array.IndexOf(Buffers,p.Buffer);
     BufferTime.SelectedIndex=index<0?1:index;
@@ -113,10 +114,10 @@ public partial class PanelWindow {
  }
  Options Current(CutProfile? snapshot=null){
   var mode=Profile.SelectedValue as string;
-  var fps=mode switch{"30" or "cpu"=>30,"60"=>60,_=>50};
+  var fps=mode switch{"30" or "cpu"=>30,"60"=>60,"100"=>100,"120"=>120,_=>50};
   var cuts=snapshot??RecordingCuts();
   return new(output,fps,Buffers[BufferTime.SelectedIndex],Audio.IsChecked==true,cuts.Rules.Tail,mode=="cpu",cuts.Layout,music,Remix.IsChecked==true,paws,
-   ShowIndicator.IsChecked==true,PlayCues.IsChecked==true);
+   ShowIndicator.IsChecked==true,PlayCues.IsChecked==true,Light50:mode=="light50");
  }
  void SaveOptions(Options opt){
   var temp=prefs+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -236,6 +237,20 @@ public partial class PanelWindow {
   }
   if(ApproveButton(false))BeginCapture(target,false);
  }
+ HudState lastHud;
+ // A pause or transition must not count as the first half of a warning.
+ // Switch back immediately when a readable block arrives. The recording
+ // clock and the ability to mark recent video are independent of this hint.
+ internal static HudState? HudNotice(HudState current,ref int missing,ref HudState previous){
+  static bool Hidden(HudState s)=>s is HudState.Menu or HudState.WaitingForGame;
+  bool shown=missing>=2;
+  bool changed=missing>0&&previous!=current;
+  if(changed&&Hidden(previous)!=Hidden(current))missing=0;
+  previous=current;
+  missing=current==HudState.Ready?0:Math.Min(2,missing+1);
+  if(missing<2)return shown?HudState.Ready:null;
+  return !shown||changed?current:null;
+ }
  void ProgressReport(Session owner,Options opt,Report r){
   if(!busy||session!=owner)return;
   if(r.Phase==CapturePhase.Ended){Stop(r.Status);return;}
@@ -265,10 +280,8 @@ public partial class PanelWindow {
     receiving=true;Pin.IsEnabled=true;Badge.Text="●  采集中";
     Notify(CaptureSignal.Recording);
    }
-   if(receiving&&r.Phase==CapturePhase.Block){
-    if(r.HudValid&&missingHud>=2)Notify(CaptureSignal.Recording,audible:false);
-    missingHud=r.HudValid?0:missingHud+1;
-    if(missingHud==2)Notify(CaptureSignal.NoHud,audible:false);
+   if(receiving&&r.Phase==CapturePhase.Block&&HudNotice(r.Hud,ref missingHud,ref lastHud) is {} notice){
+    Notify(notice==HudState.Ready?CaptureSignal.Recording:CaptureSignal.NoHud,Session.HudLabel(notice),audible:false);
    }
   }else if(!exporting)return;
   Clock.Text=FormatClock(r.Time);

@@ -2,11 +2,12 @@
 <PropertyGroup>
   <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
   <UseWPF>true</UseWPF><UseWindowsForms>false</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-  <RootNamespace>SpikeCut</RootNamespace><AssemblyName>YueCiLive</AssemblyName><Version>2.4.10</Version><ApplicationIcon>../windows/app.ico</ApplicationIcon>
+  <RootNamespace>SpikeCut</RootNamespace><AssemblyName>YueCiLive</AssemblyName><Version>2.4.17</Version><ApplicationIcon>../windows/app.ico</ApplicationIcon>
   <RuntimeIdentifier>win-x64</RuntimeIdentifier><PublishSingleFile>true</PublishSingleFile><DebugType>none</DebugType>
 </PropertyGroup>
 <ItemGroup>
   <InternalsVisibleTo Include="LiveChecks" />
+  <EmbeddedResource Include="../updates/public-key.der" LogicalName="SpikeCut.UpdateKey" />
   <Compile Include="../windows/Planner.cs;../windows/Reader.cs;../windows/EffectFinder.cs;../windows/Sound.cs;../windows/ExportPreferences.cs;../windows/Media.cs;../windows/Remix.cs;../windows/PreviewPool.cs;../windows/ScanCache.cs;../windows/Scanner.cs" />
   <EmbeddedResource Include="../windows/model.bin;../windows/sound.bin;../windows/features.bin">
     <LogicalName>SpikeCut.%(FileName)%(Extension)</LogicalName>

@@ -181,7 +181,14 @@ final class OptionsPanel {
         }
         CheckBox motion=check(p,"切换动效",prefs.getBoolean("motion",true));
         motion.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("motion",on).apply());
-        note(p,"Android 2.4.10   ·   本机处理，原文件保留");
+        heading(p,"版本更新");
+        CheckBox auto=check(p,"启动时自动检查更新",a.updates.automatic());
+        auto.setOnCheckedChangeListener((v,on)->a.updates.automatic(on));
+        CheckBox backup=check(p,"连接失败时自动切换备用线路",a.updates.backup());
+        backup.setOnCheckedChangeListener((v,on)->a.updates.backup(on));
+        note(p,"每天最多自动检查一次，优先连接 GitHub。备用线路通过第三方 GH-Proxy 获取公开更新，关闭后仅直连 GitHub。确认后才下载更新，不上传录屏。");
+        a.add(p,a.button(a.updates.buttonText(),false,v->{dlg.dismiss();a.updates.check(true);}),-1,46,0,6);
+        note(p,"Android "+a.updates.current+"   ·   本机处理，原文件保留");
         dlg.show();
     }
     void help(){

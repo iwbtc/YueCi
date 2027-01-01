@@ -181,11 +181,12 @@ static partial class Media
             return Pipe(args, s =>
             {
                 var buffer = new byte[Reader.Size];
+                var rows = new Reader.RowTracker();
                 List<Sample> frames = new((int)Math.Clamp((seconds > 0 ? seconds : m.Seconds - begin) * hz + 4, 32, 500000));
                 while (s.ReadAtLeast(buffer, buffer.Length, false) == buffer.Length)
                 {
                     ct.ThrowIfCancellationRequested();
-                    frames.Add(Reader.Read(buffer));
+                    frames.Add(Reader.Read(buffer,rows));
                     if (frames.Count % 60 == 0) Report(slot, frames.Count);
                 }
                 ct.ThrowIfCancellationRequested();
@@ -240,7 +241,7 @@ static partial class Media
     {
         using var signal = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = signal.Token;
-        var kind = $"frames-aspect-v6-{layout}-{fast}-{Environment.ProcessorCount}";
+        var kind = $"frames-aspect-v7-{layout}-{fast}-{Environment.ProcessorCount}";
         var key = cache ? ScanCache.Key(m, kind) : null;
         var known = ScanCache.Frames(key, m);
         progress(0, known == null ? "定位游戏画面" : "复用本地识别结果");

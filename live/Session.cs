@@ -14,17 +14,18 @@ static partial class Media {
   // Downsample only the HUD for the planner. Video segments retain the capture rate.
   args.AddRange(["-i",m.File,"-an","-vf",(gpu?"":$"crop={w}:{h}:{x}:{y},")+HudFilter,"-threads","1","-f","rawvideo","-"]);
   return Pipe(args,s=>{
-   byte[] b=new byte[Reader.Size];List<Sample> frames=[];
-   while(s.ReadAtLeast(b,b.Length,false)==b.Length)frames.Add(Reader.Read(b));
+   byte[] b=new byte[Reader.Size];List<Sample> frames=[];var rows=new Reader.RowTracker();
+   while(s.ReadAtLeast(b,b.Length,false)==b.Length)frames.Add(Reader.Read(b,rows));
    if(frames.Count==0)throw new InvalidDataException("无法解码游戏窗口。");
    return frames;
   },ct);
  }
 }
-record Options(string Output,int Fps=50,int Buffer=120,bool Audio=true,bool Tail=true,bool Cpu=false,int Layout=1,string Music="",bool Remix=false,PawOptions? Paws=null,bool Indicator=true,bool Cues=true);
+record Options(string Output,int Fps=50,int Buffer=120,bool Audio=true,bool Tail=true,bool Cpu=false,int Layout=1,string Music="",bool Remix=false,PawOptions? Paws=null,bool Indicator=true,bool Cues=true,bool Light50=false);
 enum CapturePhase { Block, Connected, Waiting, Resumed, Ended }
+enum HudState { Ready, Menu, WaitingForGame, DeathCount, X, Y, Coordinates, Partial }
 record Report(double Time,int Saves,int Deaths,int Removed,int Kept,string Status,double? Progress=null,
- CapturePhase Phase=CapturePhase.Block,bool HudValid=true,IntPtr Handle=default);
+ CapturePhase Phase=CapturePhase.Block,HudState Hud=HudState.Ready,IntPtr Handle=default);
 record Result(string Path,int Count,int Removed,double Saved,string Note){
  public IReadOnlyList<Cut> Cuts {get;init;}=[];
  public string? OriginalPath {get;init;}
@@ -84,6 +85,7 @@ sealed class Session {
  readonly HashSet<int> kept=[];
  const int ReserveBlocks=60/Sec;
  readonly SortedSet<int> pending=[];
+ (int First,int Death)? waiting;
  byte[] carry=[];
  int count,removed,edge;
  bool KeepOriginal=>opt.Buffer==0;
@@ -165,26 +167,58 @@ sealed class Session {
   if(current<ratio)return (Math.Max(2,2*(int)Math.Round(movie.H*current/2)),movie.H);
   return (movie.W,Math.Max(2,2*(int)Math.Round(movie.W/current/2)));
  }
+ // One pass over the existing samples. A hidden HUD does not mean that
+ // capture has paused, and a missing counter does not imply missing axes.
+ internal static HudState InspectHud(List<Sample> frames,out int matches){
+  int count=0,x=0,y=0,dim=0,visible=0;
+  matches=0;
+  foreach(var f in frames){
+   if(f.Result)continue;
+   if(f.DimLevel>0){dim++;continue;}
+   if(f.Count==-1)continue;
+   visible++;
+   if(f.Count>=0)count++;
+   if(f.X>=0)x++;
+   if(f.Y>=0)y++;
+   if(f.Count>=0&&f.Valid)matches++;
+  }
+  int required=Math.Min(10,frames.Count);
+  if(matches>=required&&matches>0)return HudState.Ready;
+  if(dim>frames.Count/2)return HudState.Menu;
+  if(visible<required||visible==0)return HudState.WaitingForGame;
+  if(count<required)return x>=required&&y>=required?HudState.DeathCount:HudState.Partial;
+  if(x<required)return y<required?HudState.Coordinates:HudState.X;
+  return y<required?HudState.Y:HudState.Partial;
+ }
+ internal static string HudLabel(HudState state)=>state switch{
+  HudState.Ready=>"录制中",
+  HudState.Menu=>"录制中 · 等待菜单关闭",
+  HudState.WaitingForGame=>"录制中 · 等待游戏信息",
+  HudState.DeathCount=>"录制中 · 暂未读到死亡数",
+  HudState.X=>"录制中 · 暂未读到 X 坐标",
+  HudState.Y=>"录制中 · 暂未读到 Y 坐标",
+  HudState.Coordinates=>"录制中 · 暂未读到坐标",
+  _=>"录制中 · 游戏信息不完整"
+ };
  int failedProbes,nextProbe;
- List<Sample> DecodeBlock(Movie movie,int index,bool last,CancellationToken ct,out bool valid){
+ List<Sample> DecodeBlock(Movie movie,int index,bool last,CancellationToken ct,out HudState hud){
   List<Sample> Decode(HudArea area){
    try{return Media.SmallFrames(movie,gpuDecode,area,ct);}
    catch(InvalidDataException)when(gpuDecode&&!ct.IsCancellationRequested){
     gpuDecode=false;return Media.SmallFrames(movie,false,area,ct);
    }
   }
-  static int Matches(List<Sample> frames)=>frames.Count(f=>f.Count>=0&&f.Valid);
   // Reuse the most recent valid HUD crop. Only probe full frames if the crop stopped working.
   var crop=LayoutMode==0?lastCrop:Media.ResolveLayout(movie,LayoutMode,ct);
   var block=Decode(crop);
-  int matches=Matches(block);
-  if(LayoutMode==0&&matches<Math.Min(10,block.Count)&&(index>=nextProbe||last)){
+  hud=InspectHud(block,out int matches);
+  if(LayoutMode==0&&hud!=HudState.Ready&&(index>=nextProbe||last)){
    try{
     var candidate=Media.ResolveLayout(movie,0,ct);
     if(candidate!=crop){
      var retry=Decode(candidate);
-     int found=Matches(retry);
-     if(found>matches&&retry.Count==block.Count){crop=candidate;block=retry;matches=found;}
+     var alternative=InspectHud(retry,out int found);
+     if(found>matches&&retry.Count==block.Count){crop=candidate;block=retry;hud=alternative;}
     }
    }catch(InvalidDataException)when(!ct.IsCancellationRequested){
     // A failed optional seek (e.g. a very short tail) must not discard a readable block.
@@ -192,15 +226,14 @@ sealed class Session {
    // Repeated empty menus need fewer probes, but must not pin the next level to an unverified crop.
    nextProbe=index+(++failedProbes<3?1:2);
   }
-  valid=matches>=Math.Min(10,block.Count);
-  if(valid){lastCrop=crop;failedProbes=nextProbe=0;}
+  if(hud==HudState.Ready){lastCrop=crop;failedProbes=nextProbe=0;}
   return block;
  }
  void Ingest(int i,byte[]? pcm,bool last,CancellationToken ct){
   var file=Video(i);
   var movie=(first==null||last)?Media.Probe(file,ct):first with{File=file,Seconds=Sec};
   first??=movie;
-  var block=DecodeBlock(movie,i,last,ct,out bool valid);
+  var block=DecodeBlock(movie,i,last,ct,out var hud);
   if(!last&&block.Count!=Sec*Hz)throw new Exception($"第 {i+1} 块时长异常，已保留缓存。");
   if(opt.Audio&&pcm!=null)ReadSound(pcm,i,ct);
   samples.AddRange(block);count=i+1;
@@ -212,17 +245,16 @@ sealed class Session {
   var slice=samples.GetRange(begin,samples.Count-begin);
   var plan=Planner.Build(slice,sounds.Where(t=>t>=begin/(double)Hz).Select(t=>t-begin/(double)Hz).ToList(),Rules with{Tail=false});
   var recent=plan.Clips.Where(c=>c.Keep).Select(c=>c with{Start=c.Start+begin/(double)Hz,End=c.End+begin/(double)Hz}).ToList();
-  if(!KeepOriginal && (edge+1)*Sec<=Seconds-opt.Buffer)Reclaim(slice,begin,plan.Clips);
+  if(!KeepOriginal && (edge+1)*Sec<=Seconds-opt.Buffer)Reclaim(slice,begin,plan.Clips,plan.PendingAttempt);
   File.WriteAllText(Path.Combine(dir,"进度.json"),JsonSerializer.Serialize(new{seconds=Seconds,kept,removed,recent,locked}));
-  string state=valid?"正在识别"+(gpuDecode?"  ·  NVDEC":"  ·  CPU 解码"):
-   block.Count(x=>x.DimLevel>0)>block.Count/2?"录制中 · 等待菜单关闭":"录制中 · 未读到死亡数和坐标，请检查游戏界面或布局";
+  string state=hud==HudState.Ready?"正在识别"+(gpuDecode?"  ·  NVDEC":"  ·  CPU 解码"):HudLabel(hud);
   if(KeepOriginal)state+=$"  ·  保留全程，已缓存 {capturedBytes/1048576d:F1} MB";
-  report(new(Seconds,recent.Count,plan.Deaths,removed,KeepOriginal?count:kept.Count,state,HudValid:valid));
+  report(new(Seconds,recent.Count,plan.Deaths,removed,KeepOriginal?count:kept.Count,state,Hud:hud));
  }
  // The preview can only confirm a long run after the next checkpoint.
  // Hold a bounded set of the original blocks, never decode them again
  // or add an unconfirmed attempt to the edit.
- internal void Reclaim(List<Sample> slice,int begin,List<Cut> clips){
+ internal void Reclaim(List<Sample> slice,int begin,List<Cut> clips,Cut? attempt=null){
   const int block=Sec*Hz;
   bool Overlap(int k,Cut c)=>c.Start<(k+1)*Sec+.25&&c.End>k*Sec-.25;
   bool Selected(int k)=>k>=begin/block&&clips.Any(c=>c.Keep&&Overlap(k-begin/block,c))||locked.Any(c=>Overlap(k,c));
@@ -230,16 +262,91 @@ sealed class Session {
   var gaps=Planner.ProgressGaps(slice,clips);
   bool Protected(int k)=>Selected(k)||gaps.Any(c=>Overlap(k-begin/block,c));
   pending.RemoveWhere(Protected);
+  TrackAttempt(begin,attempt);
   var doubtful=UnconfirmedRooms(slice,clips);
+  doubtful.AddRange(PendingRatings(slice));
   while((edge+1)*Sec<=Seconds-opt.Buffer){
    int k=edge++,local=k-begin/block;
    if(Protected(k))kept.Add(k);
-   else if(doubtful.Any(c=>Overlap(local,c))||Unfinished(slice,local*block)){
+   else if((waiting is {} run&&k*block<run.Death&&(k+1)*block>run.First)||
+           doubtful.Any(c=>Overlap(local,c))||Unfinished(slice,local*block)){
     kept.Add(k);pending.Add(k);
     if(pending.Count>ReserveBlocks){
      int oldest=pending.Min;pending.Remove(oldest);kept.Remove(oldest);Drop(oldest);
     }
    }else Drop(k);
+  }
+ }
+ // A long wait can push the whole approach out of the sliding analysis
+ // window. Remember only its sample indices. Frozen blocks are expendable.
+ void TrackAttempt(int begin,Cut? attempt){
+  const int block=Sec*Hz;
+  int death=attempt==null?-1:begin+(int)Math.Round(attempt.End*Hz);
+  if(waiting is {} old){
+   if(Math.Abs(death-old.Death)<=2&&attempt!=null)return;
+   if(begin>old.First&&pending.Any(k=>k*block<old.Death&&(k+1)*block>old.First)){
+    // Once the old attempt is outside the window, look only at the
+    // incoming block until a sustained change warrants a bounded replay.
+    int tail=Math.Max(old.Death+Hz,samples.Count-2*block);
+    var frozen=samples[old.Death];
+    for(int i=old.Death;i+2<Math.Min(old.Death+Hz,samples.Count);i++)
+     if(samples[i].Dist(samples[i+1])<.15&&samples[i].Dist(samples[i+2])<.15){frozen=samples[i];break;}
+    int changed=0;
+    for(int i=Math.Max(tail,samples.Count-block-5);i<samples.Count;i++){
+     var f=samples[i];
+     if(f.Valid&&f.Count>=0&&f.DimLevel==0&&f.Dist(frozen)>.15)changed++;
+     else changed=0;
+     if(changed>=6)break;
+    }
+    if(changed<6&&attempt==null)return;
+    // Compress just the idle interval. Use the ordinary checkpoint rules
+    // to protect confirmed blocks. Finish always edits the full timeline.
+    var probe=samples.GetRange(old.First,Math.Min(old.Death+Hz,samples.Count)-old.First);
+    if(tail<samples.Count)probe.AddRange(samples.GetRange(tail,samples.Count-tail));
+    var checkedPlan=Planner.Build(probe,[],Rules with{Tail=false});
+    if(attempt==null&&checkedPlan.PendingAttempt is {} still&&
+       Math.Abs(still.End*Hz+old.First-old.Death)<=2)return;
+    foreach(var c in checkedPlan.Clips){
+     if(!c.Keep||c.End*Hz>old.Death-old.First+.5)continue;
+     pending.RemoveWhere(k=>k*block<old.First+c.End*Hz&&(k+1)*block>old.First+c.Start*Hz);
+    }
+   }
+   waiting=null;
+  }
+  if(attempt!=null&&death>0&&death<=samples.Count)
+   waiting=(Math.Max(begin+(int)Math.Round(attempt.Start*Hz),death-ReserveBlocks*block),death);
+ }
+ // Result detection reads the center of the frame only after capture stops.
+ // A long voting screen or level browser can outlive the replay buffer.
+ // Hold the approach and the possible rating in the existing bounded pool;
+ // a candidate alone must never add a clip to the export.
+ internal static IEnumerable<Cut> PendingRatings(List<Sample> a){
+  foreach(var (from,to) in Media.ResultWindows(a)){
+   if(to-from<Hz||a[from].Count!=-1)continue;
+   int end=to;
+   while(end<a.Count&&end-from<Planner.ResultPopupFrames&&a[end].Count==-1)end++;
+   int low=Math.Max(0,end-(ReserveBlocks-1)*Sec*Hz);
+   int start=from,life=Planner.EdgeCount(a,from-1,-1),other=0,hidden=0,motion=0;
+   Sample? last=null;
+   for(int j=from-1;j>=low;j--){
+    var f=a[j];
+    // Allow a short fade into a separate trophy room. Avoid crossing
+    // a long menu, or a sustained counter change into another attempt.
+    if(f.Count==-1){
+     if(++hidden>3*Hz)break;
+     last=null;continue;
+    }
+    hidden=0;
+    if(f.Count>=0){
+     if(life<0)life=f.Count;
+     if(f.Count!=life){if(++other>=6)break;continue;}
+     other=0;
+    }
+    if(!f.Valid)continue;
+    if(last is {} next && f.Dist(next) is >.02 and <.7)motion++;
+    last=f;start=j;
+   }
+   if(motion>=6)yield return new(start/(double)Hz,end/(double)Hz,"结算待核对");
   }
  }
  static bool Unfinished(List<Sample> a,int start){
@@ -308,8 +415,7 @@ sealed class Session {
   Task? audio=null,animation=null;
   using var animStop=new CancellationTokenSource();
   var info=new ProcessStartInfo(Media.FF){WorkingDirectory=dir,RedirectStandardInput=true,RedirectStandardError=true,UseShellExecute=false,CreateNoWindow=true};
-  string graph=$"gfxcapture=hwnd={target.Hwnd}:max_framerate={opt.Fps}:width=-2:height=-2:capture_cursor=0:display_border=1:resize_mode=scale_aspect,{CaptureClock.Filter(opt.Fps)}";
-  if(opt.Cpu)graph+=",hwdownload,format=bgra,format=yuv420p";
+  string graph=CaptureClock.Source(target.Hwnd,opt.Fps,opt.Cpu,opt.Light50);
   List<string> args=["-n","-hide_banner","-nostats","-filter_complex_threads","1","-filter_complex",graph];
   if(opt.Cpu)args.AddRange(["-c:v","libx264","-preset","ultrafast","-threads","2","-crf","18","-sc_threshold","0"]);
   else args.AddRange(["-c:v","h264_nvenc","-preset","p1","-tune","ll","-rc","vbr","-cq","18","-b:v","0","-no-scenecut","1","-colorspace","bt709","-color_range","tv"]);
@@ -569,7 +675,16 @@ sealed class Session {
    var rooms=UnconfirmedRooms(samples,wanted);
    // A cut may use only the start of a block. The uncut fallback already
    // includes every surviving block from edge onwards.
-   var held=RecoveryBlocks(rooms,count).Where(k=>(!backup||k<edge)&&File.Exists(Video(k))).TakeLast(ReserveBlocks).ToArray();
+   var recovery=RecoveryBlocks(rooms,count);
+   if(plan.PendingAttempt is {} run){
+    // Recording stopped on the skull. Preserve just the unfinished
+    // approach separately, never the idle wait or a fabricated success.
+    int last=Math.Min(count,(int)Math.Ceiling(run.End/Sec));
+    int firstBlock=Math.Max(last-ReserveBlocks,(int)Math.Floor(run.Start/Sec));
+    recovery=recovery.Union(Enumerable.Range(firstBlock,last-firstBlock)
+     .Where(k=>!wanted.Any(c=>c.Start<=Math.Max(run.Start,k*Sec)&&c.End>=Math.Min(run.End,(k+1)*Sec)))).Order();
+   }
+   var held=recovery.Where(k=>(!backup||k<edge)&&File.Exists(Video(k))).TakeLast(ReserveBlocks).ToArray();
    if(gaps.Count>0||held.Length>0){
     var blocks=RecoveryBlocks(gaps,count).Where(k=>File.Exists(Video(k))).Union(held).Order().ToArray();
     if(blocks.Length==0)note+="疑似漏剪的位置已超出回看缓存。";

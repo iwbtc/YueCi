@@ -4,9 +4,10 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 // Search the desktop layout candidates on the decoded luminance plane.
-// Only the icon and X/Y strokes are sampled. Keep the origin, never a row.
+// Sample only icon and X/Y strokes. Each candidate tracks its own recent row.
 final class HudLayout {
     final int w,h,mode;
+    final Detector.RowTracker tracker=new Detector.RowTracker();
     int x,y,cw,ch;
     double score,wide=1;
     HudLayout(int w,int h,int mode){this.w=w;this.h=h;this.mode=mode;}
@@ -59,16 +60,16 @@ final class HudLayout {
                             }
                         }
                         Probe q=new Probe();
-                        for(int shift=-50;shift<=100;shift+=50){
+                        for(int shift=-Detector.ROW;shift<=Detector.MAX_SHIFT*Detector.ROW;shift+=Detector.ROW){
                             int skull=shift<0?0:q.p(30,22+shift)+q.p(44,22+shift)-q.p(30,34+shift)-q.p(45,34+shift);
                             double score=0;
-                            for(int i=0;i<13;i++){
-                                double x=22+i*.7,xx=32.5-i*.7;
+                            for(int i=0;i<14;i++){
+                                int x=22+(7*Math.min(i,13-i)+5)/10,xx=54-x;
                                 int y=126+i+shift;
                                 score+=q.p(x,y)+q.p(xx,y)-q.p(x-2,y)-q.p(xx+2,y);
                             }
                             for(int i=184+shift;i<=189+shift;i++)score+=2*q.p(27,i)-q.p(25,i)-q.p(29,i);
-                            score=score/38+Math.max(0,skull)*.22-(pass==0?0:18);
+                            score=score/40+Math.max(0,skull)*.22-(pass==0?0:18);
                             if(score>=45&&score>result.score)result.set(left,top,scale,score,stretch);
                         }
                     }

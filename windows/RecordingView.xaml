@@ -94,8 +94,13 @@
       <StackPanel>
        <TextBlock Text="采集模式" Style="{StaticResource CaptionText}"/>
        <ComboBox Name="Profile" Height="36" SelectedValuePath="Tag" SelectedIndex="0">
-        <ComboBoxItem Tag="50">推荐 · 50 FPS</ComboBoxItem><ComboBoxItem Tag="30">低负载 · 30 FPS</ComboBoxItem>
-        <ComboBoxItem Tag="60">流畅 · 60 FPS</ComboBoxItem><ComboBoxItem Tag="cpu">CPU 兼容 · 30 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="50" ToolTip="原片和成片均为 50 FPS。若移动时画面顿挫，可试 100 或 120 FPS。">标准 · 50 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="100" ToolTip="适合每秒更新 50 次的动作，比 120 FPS 节省资源。原片和成片均为 100 FPS。">高帧 · 100 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="120" ToolTip="适合高刷新率显示器。原片和成片均为 120 FPS，显卡和磁盘负载较高。">高刷 · 120 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="60">常用 · 60 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="light50" ToolTip="减少采集开销，仍以 50 FPS 保存。录制影响游戏帧率时可选。">轻量 · 50 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="30">低负载 · 30 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="cpu">CPU 兼容 · 30 FPS</ComboBoxItem>
        </ComboBox>
       </StackPanel>
       <StackPanel Grid.Column="2">

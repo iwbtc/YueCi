@@ -193,6 +193,14 @@ public final class DetectionChecks {
         waiting.addAll(Collections.nCopies(30,new Point(2,6,12)));
         waiting.addAll(Collections.nCopies(36,new Point(2,0,12)));
         check(plan(waiting,new ScanRules()).isEmpty(),"OCR jump inside a frozen death does not invent a respawn");
+        List<Point> delayed=new ArrayList<>(run);
+        delayed.addAll(Collections.nCopies(144,new Point(2,6,12)));
+        List<Point> walking=new ArrayList<>(delayed);
+        delayed.addAll(Collections.nCopies(36,new Point(2,0,12)));
+        check(plan(delayed,new ScanRules()).isEmpty(),"a 4.8 second wait before restarting is not a flag");
+        for(int i=0;i<18;i++)walking.add(new Point(2,2-i*.1,12));
+        walking.addAll(Collections.nCopies(36,new Point(2,0,12)));
+        check(!plan(walking,new ScanRules()).isEmpty(),"passing the previous flag after moving is not a delayed restart");
     }
     static void audio(String path)throws Exception{
         float[] builtin=floats(path);
@@ -232,8 +240,8 @@ public final class DetectionChecks {
             d.hits.add(new SoundMatch.Hit(2,.761));
             ScanRules rules=new ScanRules();
             ScanStore store=new ScanStore(dir,new byte[]{1},240,rules);
-            check(!store.visual.equals(store.path("frames-progress-v3-"+rules.layout+"-"+rules.fast,null)) &&
-                    store.audio.equals(store.path("sound",rules.effect)),"rescan pre-2.4.10 video without discarding matching audio");
+            check(!store.visual.equals(store.path("frames-progress-v4-"+rules.layout+"-"+rules.fast,null)) &&
+                    store.audio.equals(store.path("sound",rules.effect)),"rescan pre-2.4.11 video without discarding matching audio");
             store.store(d,false);store.store(d,true);
             d.frames.clear();d.hits.clear();
             check(store.load(d,false)&&continuous(d.frames,2)&&store.load(d,true),"cache preserves menus and audio");

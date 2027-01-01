@@ -21,6 +21,7 @@ public final class MainActivity extends Activity {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final Handler main=new Handler(Looper.getMainLooper());
     OptionsPanel prefs;
+    AppUpdates updates;
     VideoEngine job;
     LinearLayout root,edit,empty,transport,title,controls;
     HorizontalScrollView tools;
@@ -57,7 +58,7 @@ public final class MainActivity extends Activity {
     }
     String stamp(double t){return String.format(Locale.ROOT,"%02d:%02d.%d",Math.round(t*10)/600,Math.round(t*10)/10%60,Math.round(t*10)%10);}
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);Effects.init(this);prefs=new OptionsPanel(this);
+        super.onCreate(state);Effects.init(this);prefs=new OptionsPanel(this);updates=new AppUpdates(this);
         SharedPreferences sp=getPreferences(0);
         mute=sp.getBoolean("mute",false);remix=sp.getBoolean("remix",false);
         loop=sp.getBoolean("loop",true);jump=sp.getInt("jump",85);save=sp.getInt("save",85);bgm=sp.getInt("bgm",26);
@@ -800,9 +801,9 @@ public final class MainActivity extends Activity {
         if(job!=null){job.cancelled=true;return;}
         super.onBackPressed();
     }
-    @Override protected void onPause(){pause();if(movie!=null)movie.pause();stopDemo();started=false;super.onPause();}
+    @Override protected void onPause(){updates.pause();pause();if(movie!=null)movie.pause();stopDemo();started=false;super.onPause();}
     @Override protected void onStop(){releasePlayer();super.onStop();}
     @Override protected void onStart(){super.onStart();started=true;if(job==null&&!sources.isEmpty()&&movie==null&&!ready)load(false);}
-    @Override protected void onResume(){super.onResume();started=true;}
-    @Override protected void onDestroy(){if(job!=null)job.cancelled=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);video.stopPlayback();if(movie!=null)movie.stopPlayback();if(preview!=null)preview.delete();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();started=true;updates.resume();}
+    @Override protected void onDestroy(){updates.close();if(job!=null)job.cancelled=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);video.stopPlayback();if(movie!=null)movie.stopPlayback();if(preview!=null)preview.delete();super.onDestroy();}
 }

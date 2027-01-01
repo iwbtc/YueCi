@@ -65,8 +65,8 @@ Check(Planner.ProgressGaps(missingFlag,[new(0,2,"存档音"),new(6.4,7,"存档�
       Planner.ProgressGaps(missingFlag,[new(0,4.2,"存档音"),new(6.4,7,"存档音")]).Count==0,
     "audit a previously reached flag only if it is outside the selected take");
 var widescreen=new Movie("",10,2560,1440,50,true,"h264");
-Check(Media.HudSize(widescreen,new(0,0,1,widescreen.W/(1.6*widescreen.H)))==(336,540) &&
-      Media.HudSize(widescreen,new(0,0,1))==(302,540) &&
+Check(Media.HudSize(widescreen,new(0,0,1,widescreen.W/(1.6*widescreen.H)))==(336,720) &&
+      Media.HudSize(widescreen,new(0,0,1))==(302,720) &&
       new ExportPreferences{Height=0}.Size(widescreen with{Stretched=true})==(2560,1600),
     "restore compressed 16:10 HUD and original export size without changing native 16:9");
 Check(Planner.Build(collected.Select(p=>p.Count==2 ? p with {Item1=6} : p).ToList(),[],noTail).Clips.Count==0 &&
@@ -82,7 +82,7 @@ Check(Planner.Build(retrace.Select((p,i)=>i>289 && i<330?p with {Y=18}:p).ToList
 Check(Reader.Read(new byte[Reader.Size]).Count==-1,"empty HUD");
 // A minimal monochrome HUD, including the zero-death clock variant. Move
 // the same symbols down to simulate collectible counters appearing mid-level.
-static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool labels=true,bool limited=false,bool hundreds=false)
+static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool labels=true,bool limited=false,bool hundreds=false,int icons=0,Reader.RowTracker? tracker=null,bool missingYLabel=false)
 {
     var image=new byte[Reader.Size];
     void Box(int x,int y,int width,int height,byte color=255)
@@ -132,6 +132,12 @@ static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool 
     {
         Box(36,top+29,4,4,0); Box(36,top+41,4,4,0);
     }
+    for(int i=0;i<icons;i++)
+    {
+        // A camera icon or background can look like a perfectly valid digit.
+        One(44,top+71); One(60,top+71); One(76,top+71);
+        top+=Reader.Row;
+    }
     One(44,top+71); One(44,top+121); One(60,top+121);
     if (labels)
     {
@@ -141,10 +147,10 @@ static Sample Hud(int counters,bool dead,bool scenery=false,byte level=255,bool 
             Box(22+dx,top+76+i,1,1);
             Box(33-dx,top+76+i,1,1);
         }
-        Box(27,top+134,1,6);
+        if(!missingYLabel)Box(27,top+134,1,6);
     }
     if(level<255)for(int i=0;i<image.Length;i++)image[i]=(byte)(image[i]*level/255);
-    return Reader.Read(image);
+    return Reader.Read(image,tracker);
 }
 foreach(int counters in new[]{0,1,2})
 {
@@ -153,6 +159,27 @@ foreach(int counters in new[]{0,1,2})
     Check(Hud(counters,true,level:36)==new Sample(-1,-1,-1,36)&&
           Hud(counters,false,level:123)==new Sample(-1,-1,-1,123),$"dim Esc skull and Tab timer below {counters} counters");
 }
+var followRows=new Reader.RowTracker();
+foreach(int extra in new[]{0,1,2,0})
+    foreach(int items in new[]{0,2,1})
+        foreach(bool dead in new[]{false,true})
+        {
+            var sample=Hud(items,dead,icons:extra,tracker:followRows);
+            Check(sample.Count==(dead?11:0)&&sample.X==1&&sample.Y==11,
+                $"track X/Y past {extra} decoy icons and {items} collectibles, skull={dead}");
+        }
+Check(Hud(2,true,level:36,icons:2).DimLevel==36 && Hud(0,false,level:123,icons:1).DimLevel==123,
+    "recognize menus even when extra icons move both axes");
+Check(Hud(0,true,labels:false,icons:1) is {Count:11,Valid:false},
+    "numbers without X/Y labels cannot fake a coordinate pair");
+var rowLock=new Reader.RowTracker();
+Check(Hud(0,true,icons:1,tracker:rowLock).Valid &&
+      Hud(1,true,icons:1,tracker:rowLock,missingYLabel:true) is {X:1,Y:11} &&
+      !Hud(1,true,icons:1,missingYLabel:true).Valid,
+    "briefly occluded Y can use a confirmed layout only in this stream");
+for(int i=0;i<Reader.Hz/2;i++)Reader.Read(new byte[Reader.Size],rowLock);
+Check(!Hud(0,true,icons:1,tracker:rowLock,missingYLabel:true).Valid,
+    "do not keep a stale row across loading screens");
 Check(Hud(2,true,true)==new Sample(11,1,11),"ignore dim shapes behind the death counter");
 Check(Hud(2,true,limited:true)==new Sample(11,1,11),"read both digits before a coloured challenge limit");
 Check(Hud(0,true,hundreds:true).Count==100,"zeroes after 99 are digits, not challenge dividers");
@@ -254,6 +281,11 @@ Check(Planner.Build([..browser,..run,..Enumerable.Repeat(rating,25)],[],noTail,t
 List<Sample> waiting=[..run,..Enumerable.Repeat(new Sample(2,6,12),9),..Enumerable.Repeat(new Sample(2,52,227),4),
     ..Enumerable.Repeat(new Sample(2,6,12),30),..Enumerable.Repeat(new Sample(2,0,12),36)];
 Check(Planner.Build(waiting,[]).Clips.Count==0,"OCR jump inside a frozen death does not invent a respawn");
+List<Sample> manualRestart=[..run,..Enumerable.Repeat(new Sample(2,6,12),144),..Enumerable.Repeat(new Sample(2,0,12),36)];
+Check(Planner.Build(manualRestart,[]).Clips.Count==0,"a 4.8 second wait before restarting is not a flag");
+List<Sample> walkedBack=[..run,..Enumerable.Repeat(new Sample(2,6,12),144),
+    ..Enumerable.Range(0,18).Select(i=>new Sample(2,2-i*.1,12)),..Enumerable.Repeat(new Sample(2,0,12),36)];
+Check(Planner.Build(walkedBack,[]).Clips.Count>0,"passing the previous flag after moving is not a delayed restart");
 List<Sample> noisyImpact=[..run,new(2,9,1),..Enumerable.Repeat(new Sample(2,9,3),8),new(2,34,12),
     ..Enumerable.Repeat(new Sample(2,0,12),12),..Enumerable.Repeat(new Sample(3,4,2),9),
     ..Enumerable.Repeat(new Sample(3,0,12),32)];
@@ -263,6 +295,95 @@ List<Sample> newPoint=[..run,..Enumerable.Repeat(new Sample(2,7,9),4),..Enumerab
     ..Enumerable.Repeat(new Sample(3,5,12),36)];
 Check(Planner.Build(newPoint,[],noTail).Clips is [{Start:0,Reason:"复活坐标"}],
     "two broken Y readings cannot hide a new checkpoint");
+// The player crosses a portal and touches a silent new flag, then waits on
+// the skull longer than the normal restart search before pressing restart.
+List<Sample> delayedFlag=[
+    ..Enumerable.Range(0,90).Select(i=>new Sample(1,i*.04,6)),
+    ..Enumerable.Range(0,90).Select(i=>new Sample(1,9+i*.05,6)),
+    ..Enumerable.Repeat(new Sample(2,13.5,6),37),
+    ..Enumerable.Repeat(new Sample(2,11,6),24),
+    ..Enumerable.Range(0,30).Select(i=>new Sample(2,11+i*.08,6)),
+    ..Enumerable.Repeat(new Sample(3,8,4),9),
+    ..Enumerable.Repeat(new Sample(3,11,6),40)];
+Check(Planner.Build(delayedFlag,[],noTail).Clips is [{Start:0,Reason:"复活坐标"} lateSave] &&
+    lateSave.End==137/30d,"a 1.23 second death freeze at a new flag retains the portal approach, not the skull");
+// The same route must work without a later death, even when the recording
+// stops directly after the first restart. Cut times are source times.
+List<Sample> WaitForFlag(int ticks) => [..delayedFlag.Take(180),
+    ..Enumerable.Repeat(new Sample(2,13.5,6),ticks),..Enumerable.Repeat(new Sample(2,11,6),24)];
+bool KeptApproach(List<Sample> data)
+{
+    var p=Planner.Build(data,[],noTail);
+    return p.PendingAttempt==null && p.Clips is [{Start:0,Reason:"复活坐标"} c] && c.End==137/30d;
+}
+Check(new[]{5,10,35,36,37,130,30*60,30*600}.All(n=>KeptApproach(WaitForFlag(n))),
+    "identical new checkpoint with waits from five readings to ten minutes and no later death");
+var heldDeath=WaitForFlag(30*60);
+heldDeath.RemoveRange(heldDeath.Count-24,24);
+var pending=Planner.Build(heldDeath,[]);
+Check(pending.Clips.Count==0 && pending.PendingAttempt is {Start:0,End:6},
+    "stopping on a frozen skull marks only the approach as pending");
+List<Sample> crossedDeath=[..run.Take(135),..Enumerable.Range(0,45).Select(i=>new Sample(1,4.5-i/30d,12)),
+    ..Enumerable.Repeat(new Sample(2,3,12),1800)];
+Check(Planner.Build(crossedDeath,[]).Clips.Count==0,
+    "dying at a position previously crossed cannot invent a silent flag");
+Check(Planner.Build([..crossedDeath,..Enumerable.Repeat(new Sample(3,0,12),30)],[]).Clips.Count==0,
+    "the next death ends the search without borrowing the next life");
+foreach (int noise in new[]{1,2,3,4,7,12,30})
+{
+    var test=WaitForFlag(900);
+    for (int j=0;j<noise;j++) test[410+j]=new(2,10,6);
+    test[300]=new(2,-1,6); test[612]=new(2,13.5,-1);
+    test[760]=new(2,111,6); test[879]=new(2,13.5,60);
+    Check(KeptApproach(test),"ignore an apparent earlier flag for "+noise+" OCR readings during a long freeze");
+}
+var delayedAxis=middleFlag.Take(46).Concat(Enumerable.Repeat(middleFlag[45],900)).Concat(middleFlag.Skip(46)).ToList();
+Check(Planner.Build(delayedAxis,[],noTail).Clips is [{Reason:"复活坐标"}],
+    "a single readable axis still resolves a restart after a long wait");
+var portalAfterWait=WaitForFlag(180);
+portalAfterWait.AddRange(Enumerable.Repeat(new Sample(2,11,6),900));
+portalAfterWait.AddRange(Enumerable.Repeat(new Sample(2,1,6),60));
+Check(KeptApproach(portalAfterWait),"do not chase a portal after a confirmed stationary landing");
+var closeFlag=WaitForFlag(130);
+for(int i=180;i<310;i++)closeFlag[i]=new(2,11.54,5.88);
+Check(KeptApproach(closeFlag),"a nearby flag 0.55 tiles away is a real restart after 4.33 seconds");
+var firstDigit=WaitForFlag(90);
+firstDigit[180]=new(2,11,6);
+firstDigit[270]=new(2,11.22,6);
+Check(KeptApproach(firstDigit),"first-frame OCR errors at impact and landing do not shift the flag");
+var fakeLanding=WaitForFlag(900);
+for (int i=370;i<400;i++) fakeLanding[i]=new(2,10,6);
+fakeLanding.RemoveRange(1080,24);
+Check(Planner.Build(fakeLanding,[],noTail) is {Clips.Count:0,PendingAttempt:not null},
+    "a stationary false plateau returning to the skull cannot promote a pending attempt");
+// A long A -> B detour is removable only with repeated B respawns and a
+// direct return to A, followed by a successful run from A.
+List<Sample> RewindFixture(bool back=true,bool pause=true,bool revisit=false,bool pickup=false)
+{
+    List<Sample> path=[];
+    void Hold(int n,double x,int len) => path.AddRange(Enumerable.Repeat(new Sample(n,x,4,Item1:(short)(pickup && n>=4?1:0)),len));
+    void Walk(int n,double x,double y,int len) => path.AddRange(Enumerable.Range(0,len).Select(i=>
+        new Sample(n,x+(y-x)*i/len,4,Item1:(short)(pickup && (n>=4||n==3&&i>=272)?1:0))));
+    Walk(1,1,3,60); Hold(2,1,15); Walk(2,1,3,60);
+    Hold(3,1,12); Walk(3,1,10,300); // reach B at 9
+    Hold(4,9,12); Walk(4,9,12,36);
+    Hold(5,9,12); Walk(5,9,revisit?1:12,75);
+    Hold(5,revisit?1:12,pause?32:1);
+    double dest=back?1:14;
+    Hold(6,dest,12); Walk(6,dest,dest+2,45);
+    Hold(7,dest,12); Walk(7,dest,dest+5,90);
+    Hold(8,dest+4,40);
+    return path;
+}
+Check(Planner.Build(RewindFixture(),[],noTail).Clips is [{Start:>17}],
+    "discard a long wrong flag after the player restores the previous checkpoint");
+Check(Planner.Build(RewindFixture(false),[],noTail).Clips.Any(c=>c.Start<6),
+    "keep a long success followed by a distinct third flag");
+Check(Planner.Build(RewindFixture(pause:false),[],noTail).Clips.Any(c=>c.Start<6) &&
+      Planner.Build(RewindFixture(revisit:true),[],noTail).Clips.Any(c=>c.Start<6),
+    "ordinary gameplay or walking back to a flag is not a confirmed rollback");
+Check(Planner.Build(RewindFixture(pickup:true),[],noTail).Clips.Any(c=>c.Start<6),
+    "a lasting pickup protects a detour even when the checkpoint is undone");
 // Keep raw samples reusable by the live recorder, the editor and the
 // automatic recovery check. Corrupt both sides of each decision in turn.
 List<Sample> Disturb(List<Sample> input,int index,Sample value)

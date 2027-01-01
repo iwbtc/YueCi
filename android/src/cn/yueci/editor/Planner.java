@@ -132,31 +132,98 @@ final class Planner {
         return merged;
     }
     double dist(int i,int j){return a[i].dist(a[j]);}
-    int respawn(int d,int limit){
-        int bound=Math.min(limit-1,d+36);
-        if(bound<=d)return d;
-        boolean instant=d>0&&a[d-1].valid()&&dist(d,d-1)>.50&&dist(d,d+1)<.32&&(d<2||dist(d-2,d-1)<.46);
-        for(int j=d+1;j<=bound;j++){
-            if(!a[j].valid()||dist(d,j)<.15)continue;
-            if(j+1<limit&&dist(d,j+1)<.12)continue;
-            if(j+2<limit&&dist(d,j+2)<.12&&dist(d,j)>.6)continue;
-            if(j+2<limit&&dist(j,j+1)>.55&&dist(j+1,j+2)<.4)continue;
-            if(j+3<limit&&dist(j,j+1)>.55&&dist(j+1,j+2)>.55&&dist(j+2,j+3)<.4)continue;
-            if(instant&&dist(d,j)<.48)return d;
-            if(j+2<limit&&dist(j,j+1)<.02){
-                int k=j+2;
-                while(k<bound&&dist(j,k)<.02)k++;
-                if(k-j>=4&&k<bound&&dist(k,j)>.6&&dist(k+1,j)>.6){
-                    // Ignore a repeated bad digit if motion continues
-                    // from the original landing immediately afterwards.
-                    if(k+3<limit&&dist(j,k+2)<.4&&dist(j,k+3)<.55&&dist(k,k+2)>.8)return j;
-                    if(dist(k,k+1)>.6&&k+2<limit&&dist(k+1,k+2)<.4)return k+1;
-                    return k;
+    // Match only coordinates visible in both frames. A missing digit must
+    // not produce the distance sentinel used for an impossible match.
+    static double separation(Point u,Point v){
+        if(u.valid()&&v.valid())return u.dist(v);
+        if(u.x>=0&&v.x>=0)return Math.abs(u.x-v.x);
+        if(u.y>=0&&v.y>=0)return Math.abs(u.y-v.y);
+        return Double.NaN;
+    }
+    static boolean visible(Point p){return !p.result&&p.dimLevel==0&&p.count!=-1;}
+    // This short window validates a change. The wait for it has no deadline.
+    boolean landing(int i,int end,Point impact,Point checkpoint){
+        Point pos=a[i],prev=pos;
+        int votes=0,returns=0,moving=0;
+        for(int j=i+1;j<Math.min(end,i+8);j++){
+            Point cur=a[j];
+            if(!visible(cur))continue;
+            double step=separation(prev,cur),travel=separation(pos,cur);
+            if(separation(impact,cur)<.08&&travel>=.14){
+                if(++returns>=2&&moving<2)return false;
+                continue;
+            }
+            if(!(step<.57||travel<.22+.12*(j-i)))continue;
+            if(step>.025&&step<.52&&travel>=.05)moving++;
+            votes++;
+            prev=cur;
+        }
+        if(pos.dist(checkpoint)<.25&&votes>=1)return true;
+        return votes>=(pos.valid()?2:3);
+    }
+    boolean reached(Point pos,Point checkpoint,int previous,int death){
+        if(pos.dist(checkpoint)<.27)return true;
+        for(int j=previous;j+1<death-3;j++)
+            if(pos.dist(a[j])<.46&&pos.dist(a[j+1])<.5)return true;
+        return false;
+    }
+    // Stop at the next death or the session boundary. A frozen skull alone
+    // is not a spawn, and a portal cannot move a confirmed start.
+    int respawn(int death,int limit,Point checkpoint,Point priorFlag,int previous){
+        if(death+1>=limit)return -1;
+        Point impact=a[death];
+        if(death>0&&death+2<limit&&a[death-1].dist(impact)>.65&&
+           dist(death-1,death+1)<.4&&dist(death+1,death+2)<.08)impact=a[death+1];
+        boolean instant=death>0&&a[death-1].valid()&&impact.valid()&&
+            impact.dist(a[death-1])>.50&&impact.dist(a[death+1])<.32&&
+            (death<2||dist(death-2,death-1)<.46);
+        if(death+2<limit&&impact.dist(checkpoint)<.35&&impact.dist(a[death+1])<.25&&impact.dist(a[death+2])<.35)
+            for(int j=death-1;j>=Math.max(3,death-3);j--)
+                if(a[j].valid()&&a[j].dist(impact)>.8&&dist(j,j-3)<.15)return death;
+        if(instant&&(impact.dist(checkpoint)<.32||impact.dist(priorFlag)<.3))return death;
+
+        int candidate=-1,moves=0;
+        for(int i=death+1;i<limit;i++){
+            Point pos=a[i];
+            if(!visible(pos))continue;
+            double delta=separation(impact,pos);
+            if(candidate>=0){
+                double step=dist(i,i-1);
+                if(step>.025&&step<.5&&dist(i,candidate)>=.05&&++moves>=3)return candidate;
+                if(dist(i,candidate)<.55)continue;
+                if(pos.dist(checkpoint)>=.32&&(step<.6||!pos.valid()))continue;
+            }
+            if(Double.isNaN(delta)){
+                if(!pos.valid())continue;
+                if(pos.dist(checkpoint)>=.35){impact=pos;continue;}
+            }else if(delta<(pos.valid()?.15:.75))continue;
+            if(!landing(i,limit,impact,checkpoint))continue;
+            // A run of repeated bad digits can jump back to the frozen
+            // point without any intervening motion.
+            if(pos.valid()&&delta>.15&&dist(i-1,i)>.08){
+                int j=i+1;
+                while(j<limit&&a[j].dist(pos)<.06)j++;
+                if(j>=i+3&&j+1<limit&&a[j].dist(impact)<.065&&
+                   a[j+1].dist(impact)<.065&&dist(j-1,j)>.14){
+                    i=j+1;
+                    continue;
                 }
             }
-            return j;
+            if(instant&&delta<.48)return death;
+            if(!pos.valid())return i;
+            if(delta<.5&&impact.dist(checkpoint)<.32&&i>=death+2&&
+               a[i-1].dist(impact)>.025&&a[i-1].dist(impact)<.15&&dist(i-1,i)<.32){
+                int j=i-1;
+                while(j>death&&a[j-1].dist(impact)>.025&&a[j-1].dist(impact)<.15&&dist(j-1,j)<.32)j--;
+                return j;
+            }
+            boolean continuedImpact=i<=death+2&&death>0&&pos.dist(a[death-1])<.32&&pos.dist(checkpoint)>.4;
+            if(!continuedImpact&&i+1<limit&&reached(pos,checkpoint,previous,death)&&
+               (dist(i,i+1)<.55||!a[i+1].valid()))return i;
+            if(candidate<0)candidate=i;
         }
-        return instant?d:Math.min(bound,d+10);
+        if(candidate<0&&instant&&reached(impact,checkpoint,previous,death))return death;
+        return candidate;
     }
     Point stable(int i,int end){
         if(i+5<end&&dist(i,i+1)>.9){
@@ -171,106 +238,84 @@ final class Planner {
         return a[i];
     }
     double coord(int i,int axis){return axis==0?a[i].x:a[i].y;}
-    boolean jump(int death,int i,int axis){
-        double from=coord(death,axis),to=coord(i,axis);
-        if(from<0||to<0||Math.abs(from-to)<.75||Math.abs(coord(i-1,axis)-from)>.18||
-           Math.abs(coord(i+1,axis)-to)>.36||Math.abs(coord(i+2,axis)-to)>.48||
-           Math.abs(coord(i+3,axis)-to)>.62)return false;
-        for(int j=death+1;j<i;j++)
-            if(coord(j,axis)>=0&&Math.abs(coord(j,axis)-from)>.3)return false;
-        return true;
-    }
-    // A bright tile can obscure one label. Trust a jump on the readable
-    // axis only if it follows a freeze and the new position is stable.
-    int checkAxes(int death,int guess,int limit){
-        if(limit-death<6)return guess;
-        for(int i=death+2;i<=Math.min(limit-4,death+12);i++){
-            if(a[i].count!=a[death].count||a[i+1].count!=a[i].count)continue;
-            if(a[i].valid()&&a[i+1].valid()&&a[death].valid()&&a[i-1].valid()&&a[guess].valid())continue;
-            if(jump(death,i,0)||jump(death,i,1))return i;
-        }
-        return guess;
-    }
-    // The impact may have been backdated to a frame with an unreadable
-    // count. Use the tracked value when checking a new landing.
-    int checkRestart(int death,int guess,int limit,Point checkpoint,int count){
-        Point impact=a[death];
-        if(death+2<limit&&impact.dist(checkpoint)<.35&&dist(death,death+1)<.25&&dist(death,death+2)<.35)
-            for(int j=death-1;j>=Math.max(3,death-3);j--)
-                if(a[j].valid()&&a[j].dist(impact)>.8&&dist(j,j-3)<.15)return death;
-        // A bad coordinate in the freeze can look like a restart. Verify
-        // both the stationary impact and several samples of the new flag.
-        if(guess<=death+5&&a[guess].dist(checkpoint)>.65){
-            for(int i=Math.max(guess+1,death+5);i<Math.min(limit-3,death+20);i++){
-                Point pos=a[i];
-                if(!pos.valid()||pos.count!=count||dist(i,i-1)<.8)continue;
-                int stable=0;
-                for(int m=i+1;m<Math.min(i+6,limit);m++)
-                    if(dist(i,m)<.16+.1*(m-i))stable++;
-                boolean delayed=stable<3;
-                if(delayed){
-                    int settled=0;
-                    for(int m=i+1;m<Math.min(i+10,limit);m++)
-                        if(dist(i,m)<.35)settled++;
-                    if(settled<3)continue;
-                }
-                boolean known=pos.dist(checkpoint)<.32;
-                if(!known&&(impact.dist(pos)<.72||dist(i,guess)<.72))continue;
-                int from=Math.max(death,i-10);
-                for(int j=i-1;j>=i-4;j--){
-                    Point p=a[j];
-                    if(!p.valid()||p.dist(pos)<.8)continue;
-                    boolean movedX=Math.abs(p.x-pos.x)>1,movedY=Math.abs(p.y-pos.y)>1;
-                    boolean allowAxis=known||(delayed&&movedX&&movedY);
-                    int still=0;
-                    for(int k=from;k<i;k++)
-                        if(p.dist(a[k])<.36||allowAxis&&
-                            (movedX&&Math.abs(a[k].x-p.x)<.15||movedY&&Math.abs(a[k].y-p.y)<.15))still++;
-                    if(still>=Math.max(3,(i-from)*.5))return i;
-                }
-            }
-        }
-        if(!checkpoint.valid()||!impact.valid()||impact.dist(checkpoint)<1||a[guess].dist(checkpoint)<.5)return guess;
-        int frozen=0;
-        for(int i=death;i<Math.min(limit-2,death+H*3);i++){
-            if(i>guess&&i-death>=6&&frozen>=(i-death)*.75&&a[i].count==count&&a[i].dist(checkpoint)<.28&&
-               a[i+1].dist(checkpoint)<.38&&a[i+2].dist(checkpoint)<.5)return i;
-            if(a[i].dist(impact)<.6)frozen++;
-        }
-        return guess;
-    }
     static final class Event {
-        final int death,spawn;final Point pos;
-        Event(int d,int s,Point p){death=d;spawn=s;pos=p;}
+        final int death,spawn,count;
+        final Point pos;
+        Event(int d,int s,Point p,int n){death=d;spawn=s;pos=p;count=n;}
     }
     List<Event> events(int start,int end){
         List<Node> nodes=track(start,end);
-        ArrayList<Event> result=new ArrayList<>();
+        ArrayList<int[]> hits=new ArrayList<>();
         for(int j=1;j<nodes.size();j++){
             Node old=nodes.get(j-1),cur=nodes.get(j);
-            int d=cur.start;
             if(cur.n<=old.n||cur.n-old.n>5)continue;
+            int d=cur.start,oldEnd=old.end;
+            // Fill missing counter steps only with a separate freeze and
+            // landing. Skip whole plateaus in a single pass.
             for(int k=old.n+1;k<cur.n;k++){
-                int best=-1;double score=-1;
-                for(int i=old.end;i<d-4;i++){
-                    if(!a[i].valid()||i>start&&dist(i,i-1)<.01)continue;
-                    int z=respawn(i,d);
-                    if(z-i<3||dist(z,i)<.32)continue;
-                    double s=Math.min(z-i,9)+Math.min(4,dist(z,i));
-                    if(s>score){best=i;score=s;}
+                int best=-1,resume=-1;
+                double score=-1;
+                for(int i=oldEnd;i<d-4;i++){
+                    if(!a[i].valid()||!visible(a[i])||i>start&&dist(i,i-1)<.01)continue;
+                    int z=i+1;
+                    while(z<d&&visible(a[z])&&dist(i,z)<.15)z++;
+                    if(z-i>=3&&z<d&&a[z].valid()&&visible(a[z])&&dist(z,i)>=.32&&landing(z,d,a[i],Detector.MISS)){
+                        double s=Math.min(z-i,9)+Math.min(4,dist(z,i));
+                        if(s>score){best=i;resume=z;score=s;}
+                    }
+                    i=z-1;
                 }
                 if(best<0)break;
-                int f=respawn(best,d);result.add(new Event(best,f,stable(f,end)));old.end=f+1;
+                hits.add(new int[]{best,k});
+                oldEnd=resume+1;
             }
-            int low=Math.max(old.end,d-26);
+            int low=Math.max(oldEnd,d-26);
             while(d>low&&dist(d-1,d)<.012)d--;
-            int next=j+1<nodes.size()?nodes.get(j+1).start:end;
-            int r=respawn(d,next);
-            r=checkAxes(d,r,next);
-            r=checkRestart(d,r,next,result.isEmpty()?stable(start,end):result.get(result.size()-1).pos,cur.n);
-            result.add(new Event(d,r,stable(r,end)));
+            hits.add(new int[]{d,cur.n});
+        }
+        ArrayList<Event> result=new ArrayList<>();
+        Point checkpoint=stable(start,end),priorFlag=Detector.MISS;
+        int previous=start;
+        for(int j=0;j<hits.size();j++){
+            int[] hit=hits.get(j);
+            int limit=j+1<hits.size()?hits.get(j+1)[0]:end;
+            int spawn=respawn(hit[0],limit,checkpoint,priorFlag,previous);
+            Point pos=spawn<0?Detector.MISS:stable(spawn,limit);
+            if(spawn>=0&&spawn+3<limit&&pos.valid()&&pos.dist(a[spawn+1])>.16&&
+               dist(spawn+1,spawn+2)<.055&&dist(spawn+1,spawn+3)<.055)pos=a[spawn+1];
+            previous=spawn<0?limit:spawn;
+            result.add(new Event(hit[0],previous,pos,hit[1]));
+            if(pos.valid()){
+                if(checkpoint.valid()&&pos.dist(checkpoint)>.72)priorFlag=checkpoint;
+                checkpoint=pos;
+            }
         }
         return result;
+    }
+    // Confirm the A -> B -> A pattern through repeated respawns. A deliberate
+    // rollback jumps directly from a stationary position to the earlier flag.
+    int rollback(List<Event> events,int k){
+        if(k<2||k+3>=events.size())return -1;
+        Point home=events.get(k-1).pos,flag=events.get(k).pos;
+        if(!home.valid()||!flag.valid()||home.dist(flag)<Math.max(1.2,R)||
+           home.dist(events.get(k-2).pos)>.35||flag.dist(events.get(k+1).pos)>.35)return -1;
+        int j=k+2;
+        while(j<events.size()&&flag.dist(events.get(j).pos)<=.35)j++;
+        if(j+1>=events.size()||home.dist(events.get(j).pos)>.3||home.dist(events.get(j+1).pos)>.35)return -1;
+        Event back=events.get(j);
+        int t=back.death,from=events.get(j-1).spawn;
+        if(back.spawn!=t||t-from<H/2||!a[t-1].valid()||a[t-1].dist(home)<1||
+           a[t-1].count!=back.count-1||a[t].count!=back.count||t+2>=events.get(j+1).death||
+           a[t+1].dist(home)>.4||a[t+2].dist(home)>.5)return -1;
+        for(int m=t-H/2;m<t;m++)
+            if(dist(m,t-1)>.12||a[m].count!=back.count-1)return -1;
+        for(int m=k;m<=j+1;m++)
+            if(events.get(m).count!=events.get(m-1).count+1)return -1;
+        for(int m=events.get(k).spawn;m<t;m++)
+            if(a[m].count==-1||a[m].result||a[m].dimLevel!=0||a[m].dist(home)<.6)return -1;
+        int cue=Arrays.binarySearch(cues,from);
+        if(cue<0)cue=~cue;
+        return cue<cues.length&&cues[cue]<=t?-1:t;
     }
     int mode(int s,int e){
         int best=0,n=-1;
@@ -698,6 +743,7 @@ final class Planner {
     }
     int build(boolean lastFile,List<Clip> out,Point nextStart){
         gaps.clear();cuts.clear();wins.clear();bridges.clear();exits.clear();
+        HashMap<Integer,int[]> rollbacks=new HashMap<>();
         int cursor=0,deaths=0,room=endings(),exitIndex=0;
         List<int[]> sessions=sessions();
         for(int[] session:sessions){
@@ -706,8 +752,9 @@ final class Planner {
             Point origin=stable(start,e);
             for(int k=0;k<=events.size();k++){
                 boolean last=k==events.size();
-                Event ev=last?new Event(e,e,Detector.MISS):events.get(k);
+                Event ev=last?new Event(e,e,Detector.MISS,-1):events.get(k);
                 int stop=ev.death,at=-1;
+                if(start>=stop){start=ev.spawn;origin=ev.pos;continue;}
                 int until=k+1<events.size()?events.get(k+1).death:e;
                 String reason="存档音";
                 while(cursor<cues.length&&cues[cursor]<stop){
@@ -772,8 +819,9 @@ final class Planner {
                         (near(stop-4,stop,ev.pos,.95)||k+1<events.size()&&ev.pos.dist(events.get(k+1).pos)<.35&&
                          near(stop-9,stop,ev.pos,1.8));
                 if(immediate){cursor++;at=stop-1;reason="极限存档";}
+                int item=-1;
                 if(!last){
-                    int item=Math.max(pickup(start,stop,ev.spawn,e,false),pickup(start,stop,ev.spawn,e,true));
+                    item=Math.max(pickup(start,stop,ev.spawn,e,false),pickup(start,stop,ev.spawn,e,true));
                     if(item>=0&&item>=at-3){at=Math.max(at,item);reason="收集进度";}
                 }
                 boolean terminal=last&&session==sessions.get(sessions.size()-1);
@@ -813,7 +861,13 @@ final class Planner {
                     boolean atImpact=immediate||reason.equals("收集进度")&&stop-at<=6;
                     int end=Math.min(stop-(last?0:atImpact?1:2),at+(int)Math.rint(pad*H));
                     if(reason.equals("收集进度"))end=afterPickup(at,end,stop);
+                    int before=cuts.size();
                     add(s,start,end,reason,true);
+                    if(!last&&cfg.useCoords&&item<0&&exit<0&&!immediate&&cuts.size()==before+1&&
+                       at>=start&&a[at].dist(ev.pos)<.55){
+                        int back=rollback(events,k);
+                        if(back>=0)rollbacks.put(before,new int[]{back,e});
+                    }
                 }
                 start=ev.spawn;origin=ev.pos;
             }
@@ -821,9 +875,12 @@ final class Planner {
         for(int i=cuts.size()-2;i>=0;i--){
             Clip c=cuts.get(i),n=cuts.get(i+1);
             if(!c.keep||!n.keep||c.why.equals("连续通过")||c.why.equals("通关界面")||c.why.equals("通关结算")||
-               c.why.equals("收集进度")||c.why.equals("极限存档")||c.why.equals("换房通过")||c.why.equals("存档音 + 坐标")||
-               n.why.equals("通关结算")||n.start-c.end<.25||c.end-c.start>=8)continue;
+               c.why.equals("收集进度")||c.why.equals("极限存档")||c.why.equals("换房通过")||
+               n.why.equals("通关结算")||n.start-c.end<.25)continue;
             int u=(int)Math.rint(c.start*H),v=(int)Math.rint(n.start*H),matches=0;
+            int[] undo=rollbacks.get(i);
+            boolean reverted=undo!=null&&undo[0]<=v&&v<undo[1]&&dist(v,undo[0])<.4;
+            if(!reverted&&(c.end-c.start>=8||c.why.equals("存档音 + 坐标")))continue;
             for(int j=u;j<Math.min(u+6,a.length);j++){
                 int votes=0;
                 for(int m=v;m<Math.min(v+6,a.length);m++)if(dist(j,m)<R*.55)votes++;

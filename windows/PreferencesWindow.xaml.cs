@@ -10,11 +10,17 @@ public partial class PreferencesWindow : Window
     readonly Movie[] movies;
     bool ready;
     string customPath="";
+    void UpdatesClick(object sender, RoutedEventArgs e)
+    {
+        UpdateUi.Show(this);
+        Updates.Content=UpdateUi.Label;
+    }
     string Sample => movies.Length>0 ? movies[0].File : "海边练习.mp4";
     internal PreferencesWindow(Window owner, ExportPreferences prefs, Movie[] inputs, bool videoPage,List<Cut>? selected=null,bool audioPage=false)
     {
         Owner=owner; Result=prefs; movies=inputs; selectedCuts=selected??[];
         InitializeComponent();
+        Updates.Content=UpdateUi.Label;
         Width=Math.Min(Width,SystemParameters.WorkArea.Width);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height);
         SizeBox.ItemsSource=Heights.Select(h=>h==0?"原尺寸":$"{h}p    ·    {h*16/9} × {h}").ToArray();

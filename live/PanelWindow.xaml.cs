@@ -9,8 +9,14 @@ public partial class PanelWindow:Window {
   InitializeComponent();
   Height=Math.Min(Height,SystemParameters.WorkArea.Height-12);
   InitializePanel(this,preferencesPath);
+  if(!isolated)Loaded+=(_,_)=>UpdateUi.Watch(this,()=>!busy&&!gate.Armed&&!confirming,label=>Updates.Content=label);
   SourceInitialized+=(_,_)=>ConnectHotkeys();
   Closing+=(_,e)=>e.Cancel=!RequestClose();
+ }
+ void UpdatesClick(object sender,RoutedEventArgs e){
+  if(busy||gate.Armed||confirming){Status.Text="请在录制结束后检查更新。";return;}
+  UpdateUi.Show(this);
+  Updates.Content=UpdateUi.Label;
  }
  partial void CaptureChanged(bool running)=>Toggle.Background=running?Brushes.LightSalmon:(Brush)FindResource("Mint");
  partial void RestoreLegacyCuts(Options value){

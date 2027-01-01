@@ -37,7 +37,90 @@ final class PlannerParityChecks {
         return clips.size()==1&&clips.get(0).why.equals(reason)&&clips.get(0).start==0&&
                (end<0||Math.abs(clips.get(0).end-end)<.04);
     }
+    static List<Point> waitForFlag(int ticks){
+        List<Point> path=new ArrayList<>();
+        for(int i=0;i<90;i++)path.add(new Point(1,i*.04,6));
+        for(int i=0;i<90;i++)path.add(new Point(1,9+i*.05,6));
+        hold(path,ticks,2,13.5,6);
+        hold(path,24,2,11,6);
+        return path;
+    }
+    static boolean keptApproach(List<Point> path){
+        List<Clip> clips=plan(path);
+        return clips.size()==1&&clips.get(0).start==0&&clips.get(0).end==137/30d&&clips.get(0).why.equals("复活坐标");
+    }
+    static void walk(List<Point> path,int n,double x,double y,int len){
+        for(int i=0;i<len;i++)path.add(new Point(n,x+(y-x)*i/len,4));
+    }
+    static List<Point> rewind(boolean back,boolean pause,boolean revisit,boolean pickup){
+        List<Point> path=new ArrayList<>();
+        walk(path,1,1,3,60);hold(path,15,2,1,4);walk(path,2,1,3,60);
+        hold(path,12,3,1,4);walk(path,3,1,10,300);
+        hold(path,12,4,9,4);walk(path,4,9,12,36);
+        hold(path,12,5,9,4);walk(path,5,9,revisit?1:12,75);
+        hold(path,pause?32:1,5,revisit?1:12,4);
+        double dest=back?1:14;
+        hold(path,12,6,dest,4);walk(path,6,dest,dest+2,45);
+        hold(path,12,7,dest,4);walk(path,7,dest,dest+5,90);
+        hold(path,40,8,dest+4,4);
+        for(int i=0;i<path.size();i++){
+            Point p=path.get(i);
+            path.set(i,new Point(p.count,p.x,p.y,0,false,pickup&&i>=147+272?1:0,-1));
+        }
+        return path;
+    }
+    static void restarts(){
+        for(int n:new int[]{5,10,35,36,37,130,1800,18000})
+            check(keptApproach(waitForFlag(n)),"new flag without a later death after "+n+" frozen samples");
+        List<Point> delayed=waitForFlag(37);
+        for(int i=0;i<30;i++)delayed.add(new Point(2,11+i*.08,6));
+        hold(delayed,9,3,8,4);hold(delayed,40,3,11,6);
+        check(keptApproach(delayed),"a 1.23 second freeze keeps the portal approach");
+        List<Point> stopped=waitForFlag(1800);
+        stopped.subList(1980,stopped.size()).clear();
+        List<Clip> clips=new ArrayList<>();
+        new Planner(stopped,Collections.emptyList(),0,new ScanRules()).build(true,clips);
+        check(clips.isEmpty(),"stop on a skull without inventing a final attempt");
+        List<Point> crossed=approach(1,135);
+        for(int i=0;i<45;i++)crossed.add(new Point(1,4.5-i/30d,12));
+        hold(crossed,1800,2,3,12);
+        check(plan(crossed).isEmpty(),"previously crossed impact point is not a flag");
+        hold(crossed,30,3,0,12);
+        check(plan(crossed).isEmpty(),"the next death bounds an unresolved restart");
+        for(int n:new int[]{1,2,3,4,7,12,30}){
+            List<Point> noisy=waitForFlag(900);
+            Collections.fill(noisy.subList(410,410+n),new Point(2,10,6));
+            noisy.set(300,new Point(2,-1,6));noisy.set(612,new Point(2,13.5,-1));
+            noisy.set(760,new Point(2,111,6));noisy.set(879,new Point(2,13.5,60));
+            check(keptApproach(noisy),"ignore a false plateau of "+n+" samples during a long freeze");
+        }
+        List<Point> axis=new ArrayList<>();
+        for(int i=0;i<44;i++)axis.add(new Point(4,15.52+Math.min(i,24)*.1,i<17?1.2:-1));
+        hold(axis,902,5,16.87,4.64);hold(axis,6,5,17.92,-1);
+        for(int i=0;i<60;i++)axis.add(new Point(5,17.92+.05*i,2.53));
+        check(single(axis,"复活坐标",-1),"one readable axis after a long wait");
+        List<Point> portal=waitForFlag(180);
+        hold(portal,900,2,11,6);hold(portal,60,2,1,6);
+        check(keptApproach(portal),"a later portal cannot move a confirmed landing");
+        List<Point> close=waitForFlag(130);
+        Collections.fill(close.subList(180,310),new Point(2,11.54,5.88));
+        check(keptApproach(close),"restart at a nearby flag after 4.33 seconds");
+        List<Point> digits=waitForFlag(90);
+        digits.set(180,new Point(2,11,6));digits.set(270,new Point(2,11.22,6));
+        check(keptApproach(digits),"first-frame errors at impact and landing");
+        List<Point> fake=waitForFlag(900);
+        Collections.fill(fake.subList(370,400),new Point(2,10,6));
+        fake.subList(1080,fake.size()).clear();
+        check(plan(fake).isEmpty(),"a false plateau returning to the skull is not a flag");
+        List<Clip> restored=plan(rewind(true,true,false,false));
+        check(restored.size()==1&&restored.get(0).start>17,"drop a long wrong flag after a verified rollback");
+        check(plan(rewind(false,true,false,false)).stream().anyMatch(c->c.start<6),"retain a distinct third flag");
+        check(plan(rewind(true,false,false,false)).stream().anyMatch(c->c.start<6)&&
+              plan(rewind(true,true,true,false)).stream().anyMatch(c->c.start<6),"walking back is not a rollback");
+        check(plan(rewind(true,true,false,true)).stream().anyMatch(c->c.start<6),"protect a lasting pickup on a detour");
+    }
     static void run(){
+        restarts();
         List<Point> entrance=approach(6,180);
         hold(entrance,8,6,6,12);
         int[] levels={161,149,149,132,132,115,115,103,103,87,75,75,58,58,41,41,29,0,0,0,0,0,

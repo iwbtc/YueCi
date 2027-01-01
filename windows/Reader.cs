@@ -11,7 +11,8 @@ static class Reader
 {
     // The normalized HUD is based on an 800 px tall screen. Allow two counters
     // (coins and gems) ahead of deaths/time. The sixth digit ends at x=164.
-    public const int Row = 50, ExtraRows = 2, Width = 168, Height = (4 + ExtraRows) * Row;
+    public const int Row = 50, ExtraRows = 2, MaxShift = ExtraRows + 2;
+    public const int Width = 168, Height = (4 + MaxShift) * Row;
     public const int Size = Width * Height, Hz = 30;
     static readonly float[] model = Load();
     static float[] Load()
@@ -203,25 +204,71 @@ static class Reader
         return ink - 105;
     }
 
-    // A menu dims the existing HUD. Look for the crossed X and the stem of Y
-    // relative to the icon, without boosting a dark frame into an OCR result.
-    static bool DimLabels(byte[] p, int shift, int level)
+    // Track only the extra space after the clock. A new death or an
+    // extra collectible moves the clock and both labels together.
+    // State belongs to one decode stream, never another video or a retry.
+    internal sealed class RowTracker
     {
-        int at(int x, int y) => p[(y + shift) * Width + x];
-        int cross = 0, stem = 0;
-        for (int i = 0; i < 13; i++)
-        {
-            int x = 22 + (7 * i + 5) / 10, xx = 33 - (7 * i + 5) / 10;
-            cross += at(x, 126+i) + at(xx, 126+i) - at(x-2, 126+i) - at(xx+2, 126+i);
-        }
-        for (int y = 184; y <= 189; y++)
-            stem += 2 * at(27, y) - at(25, y) - at(29, y);
-        return cross >= 5 * level && stem >= 3 * level;
+        internal int Extra, Remaining;
     }
-    public static Sample Read(byte[] p)
+
+    // Look for the crossed strokes of X and the vertical stem of Y at
+    // the same time. A number, item or camera icon alone cannot select
+    // the row. Measure local contrast so a bright sky works too.
+    static (int cross, int stem) Labels(byte[] p, int shift)
     {
-        Sample Stats(int count, int offset, int items, int floor = 0) => new(count, Coord(p, offset+121, floor), Coord(p, offset+171, floor),
-            Item1: items >= Row ? Item(p, 20) : (short)-1, Item2: items >= 2*Row ? Item(p, 20 + Row) : (short)-1);
+        int cross = 0, stem = 0;
+        for (int i = 0; i < 14; i++)
+        {
+            int left = 22 + (7 * Math.Min(i, 13-i) + 5) / 10, right = 54-left;
+            int row = (126 + i + shift) * Width;
+            cross += p[row+left] + p[row+right] - p[row+left-2] - p[row+right+2];
+        }
+        for (int i = 184; i <= 189; i++)
+        {
+            int row = (i + shift) * Width;
+            stem += 2*p[row+27] - p[row+25] - p[row+29];
+        }
+        return (cross, stem);
+    }
+    internal const int NoRow = int.MinValue;
+    internal static int FindLabels(byte[] p, int offset, RowTracker? tracker, int level = 220)
+    {
+        bool recent = tracker is { Remaining: > 0 };
+        int expected = offset + (recent ? tracker!.Extra : 0);
+        if (expected < -Row || expected > MaxShift*Row) expected = offset;
+        int best = NoRow, score = 0;
+        bool partial = false;
+        // The recent pair is the fast path. If it disappears, check all
+        // rows immediately. Never run the digit network on each candidate.
+        for (int i = -2; i <= MaxShift; i++)
+        {
+            int shift = i == -2 ? expected : i*Row;
+            if (i != -2 && shift == expected) continue;
+            var (cross, stem) = Labels(p,shift);
+            if (i == -2 && recent && (cross >= 5*level || stem >= 3*level)) partial = true;
+            if (cross < 5*level || 2*stem < 5*level) continue;
+            int strength = Math.Min(cross,2*stem);
+            if (strength > score) { score = strength; best = shift; }
+            if (i == -2 && strength >= 8*level) break;
+        }
+        if (best != NoRow && tracker != null)
+        {
+            tracker.Extra = best - offset;
+            tracker.Remaining = Hz/2;
+        }
+        return best == NoRow && partial ? expected : best;
+    }
+    public static Sample Read(byte[] p, RowTracker? tracker = null)
+    {
+        if (tracker is { Remaining: > 0 }) tracker.Remaining--;
+        Sample Stats(int count, int offset, int items, int floor = 0)
+        {
+            int shift = FindLabels(p,offset,tracker);
+            return new(count, shift == NoRow ? -1 : Coord(p,shift+121,floor),
+                shift == NoRow ? -1 : Coord(p,shift+171,floor),
+                Item1: items >= Row ? Item(p, 20) : (short)-1, Item2: items >= 2*Row ? Item(p, 20 + Row) : (short)-1);
+        }
         int mean(int x, int y)
         {
             int n = 0;
@@ -271,7 +318,7 @@ static class Reader
             bool skull = eyes * 3 < level;
             bool timer = eyes >= level && mean(36, y+29) * 10 < eyes * 9 &&
                          mean(36, y+41) * 10 < eyes * 9 && mean(35, y+35) * 5 >= eyes * 4;
-            if ((skull || timer) && DimLabels(p, skull ? y : y - Row, level))
+            if ((skull || timer) && FindLabels(p, skull ? y : y - Row, null, level) != NoRow)
                 return new(-1, -1, -1, (byte)level);
         }
         return new(-1, -1, -1);

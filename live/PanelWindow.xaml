@@ -6,6 +6,7 @@
   <StackPanel Margin="24,19,24,16">
    <DockPanel Margin="1,0,0,16">
     <Border DockPanel.Dock="Right" Background="#153334" Padding="12,5" CornerRadius="14" VerticalAlignment="Center"><TextBlock x:Name="Badge" Foreground="{StaticResource Mint}" FontSize="12" Text="●  待机"/></Border>
+    <Button Name="Updates" DockPanel.Dock="Right" Click="UpdatesClick" Margin="0,0,10,0" Padding="10,4" FontSize="12" Content="检查更新" VerticalAlignment="Center"/>
     <StackPanel Orientation="Horizontal">
      <Path Data="M0 25 L13 1 L18 10 L10 25 Z M15 25 L24 9 L33 25 Z" Fill="{StaticResource Mint}" VerticalAlignment="Center"/>
      <TextBlock Text="越刺" FontSize="25" FontWeight="Bold" Margin="12,0"/>
@@ -31,7 +32,13 @@
      <DockPanel><Button DockPanel.Dock="Right" Content="刷新" Margin="10,0,0,0" Click="RefreshTargets"/><ComboBox Name="Targets" DisplayMemberPath="Label"/></DockPanel>
      <Grid Margin="0,13,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="1.4*"/><ColumnDefinition/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
-      <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="采集模式"/><ComboBox Name="Profile" SelectedValuePath="Tag" SelectedIndex="0"><ComboBoxItem Tag="50">推荐 · 50 FPS</ComboBoxItem><ComboBoxItem Tag="30">低负载 · 30 FPS</ComboBoxItem><ComboBoxItem Tag="60">流畅 · 60 FPS</ComboBoxItem><ComboBoxItem Tag="cpu">CPU 兼容 · 30 FPS</ComboBoxItem></ComboBox></StackPanel>
+      <StackPanel Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="采集模式"/><ComboBox Name="Profile" SelectedValuePath="Tag" SelectedIndex="0"><ComboBoxItem Tag="50" ToolTip="原片和成片均为 50 FPS。若移动时画面顿挫，可试 100 或 120 FPS。">标准 · 50 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="100" ToolTip="适合每秒更新 50 次的动作，比 120 FPS 节省资源。原片和成片均为 100 FPS。">高帧 · 100 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="120" ToolTip="适合高刷新率显示器。原片和成片均为 120 FPS，显卡和磁盘负载较高。">高刷 · 120 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="60">常用 · 60 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="light50" ToolTip="减少采集开销，仍以 50 FPS 保存。录制影响游戏帧率时可选。">轻量 · 50 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="30">低负载 · 30 FPS</ComboBoxItem>
+        <ComboBoxItem Tag="cpu">CPU 兼容 · 30 FPS</ComboBoxItem></ComboBox></StackPanel>
       <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Style="{StaticResource Caption}" Text="回看缓存"/><ComboBox Name="BufferTime" SelectedIndex="1"><ComboBoxItem>60 秒</ComboBoxItem><ComboBoxItem>120 秒</ComboBoxItem><ComboBoxItem>300 秒</ComboBoxItem><ComboBoxItem ToolTip="保留完整录屏供重新剪辑。占用更多磁盘空间。">全程 + 原片</ComboBoxItem></ComboBox></StackPanel>
       <StackPanel Grid.Column="2"><TextBlock Style="{StaticResource Caption}" Text="坐标布局"/><ComboBox Name="Hud" SelectedIndex="0"><ComboBoxItem>靠左</ComboBoxItem><ComboBoxItem>居中 16∶10</ComboBoxItem><ComboBoxItem>按宽度缩放</ComboBoxItem></ComboBox></StackPanel>
      </Grid>

@@ -86,18 +86,18 @@ static partial class Media
                         int P(double x, double y) => pixels[(int)Math.Round(y0 + y * scale) * w + (int)Math.Round(x0 + x * scale * stretch)];
                         // Score all possible offsets, but keep the screen origin:
                         // the number of collectible counters can change mid-run.
-                        for (int shift = -Reader.Row; shift <= Reader.ExtraRows * Reader.Row; shift += Reader.Row)
+                        for (int shift = -Reader.Row; shift <= Reader.MaxShift * Reader.Row; shift += Reader.Row)
                         {
                             double skull = shift < 0 ? 0 : P(30, 22+shift) + P(44, 22+shift) - P(30, 34+shift) - P(45, 34+shift);
                             double score = 0;
-                            for (int k = 0; k < 13; k++)
+                            for (int k = 0; k < 14; k++)
                             {
-                                double x = 22 + k * .7, xx = 32.5 - k * .7;
+                                int x = 22 + (7 * Math.Min(k,13-k) + 5) / 10, xx = 54-x;
                                 int y = 126 + k + shift;
                                 score += P(x, y) + P(xx, y) - P(x - 2, y) - P(xx + 2, y);
                             }
                             for (int k = 184; k <= 189; k++) score += P(27, k + shift) * 2 - P(25, k + shift) - P(29, k + shift);
-                            score = score / 38 + Math.Max(0, skull) * .22;
+                            score = score / 40 + Math.Max(0, skull) * .22;
                             if (stretch != 1) score -= 18; // prefer undistorted input on ambiguous frames
                             if (score > best) { best = score; pick = new(Even(x0 * m.H / 800.0), Even(y0 * m.H / 800.0), scale, stretch); }
                         }

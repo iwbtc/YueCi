@@ -15,6 +15,7 @@
 *.pass
 *.pem
 *.pfx
+*.pk8
 *.user
 *.zip
 *.mov

@@ -31,7 +31,10 @@ class Entry {
    if(args.Contains("smallkeys"))paws=paws with{LabelScale=50};
    if(args.Contains("movekeys"))paws=paws with{LabelMode=KeyStrip.Custom,LabelX=.3,LabelY=.18};
    if(args.Contains("place"))paws=paws with{Corner=4,Size=2,X=.25,Y=.35};
-   int fps=args.Contains("cpu")||args.Contains("30")?30:args.Contains("60")?60:50;
+   // Exclude the replay buffer and the benchmark duration (also 60/120).
+   var flags=args.Skip(args[0]=="bench"?5:4);
+   int fps=flags.Contains("cpu")||flags.Contains("30")?30:flags.Contains("60")?60:
+    flags.Contains("100")?100:flags.Contains("120")?120:50;
    var s=new Session(new(Path.GetDirectoryName(log)!,Fps:fps,Buffer:int.Parse(args[2]),Cpu:args.Contains("cpu"),Remix:args.Contains("mix"),Paws:paws),r=>Log(r));
    if(args[0]=="test")Log(s.Simulate(Path.GetFullPath(args[3]),default));
    else if(args[0]=="bench"){
@@ -40,7 +43,9 @@ class Entry {
    }
   }catch(Exception e){Log(e);Environment.ExitCode=1;}
 #else
+  if(!UpdateInstall.Start(args))return;
   new System.Windows.Application().Run(new PanelWindow());
+  UpdateInstall.Exit();
 #endif
  }
 }

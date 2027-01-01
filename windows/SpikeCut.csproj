@@ -2,7 +2,7 @@
 <PropertyGroup>
 <ApplicationIcon>app.ico</ApplicationIcon><OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework>
 <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UseWPF>true</UseWPF>
-<AssemblyName>SpikeCut</AssemblyName><Product>越刺 · 跳刺自动剪辑</Product><Version>2.4.10</Version><PublishSingleFile>true</PublishSingleFile>
+<AssemblyName>SpikeCut</AssemblyName><Product>越刺 · 跳刺自动剪辑</Product><Version>2.4.17</Version><PublishSingleFile>true</PublishSingleFile>
 <SelfContained>false</SelfContained><RuntimeIdentifier>win-x64</RuntimeIdentifier>
 <DebugType>none</DebugType><InvariantGlobalization>false</InvariantGlobalization>
 </PropertyGroup>
@@ -14,6 +14,8 @@
   <Compile Include="../live/*.cs" Exclude="../live/Entry.cs;../live/PanelWindow.xaml.cs" Link="Live/%(Filename)%(Extension)" />
   <Page Include="../live/PawWindow.xaml" Link="%(Filename)%(Extension)" />
   <Page Include="../live/RecordingWarning.xaml" Link="%(Filename)%(Extension)" />
+  <Page Include="../live/UpdateDialog.xaml" Link="%(Filename)%(Extension)" />
+  <EmbeddedResource Include="../updates/public-key.der" LogicalName="SpikeCut.UpdateKey" />
   <InternalsVisibleTo Include="EditorChecks" />
 </ItemGroup>
 </Project>

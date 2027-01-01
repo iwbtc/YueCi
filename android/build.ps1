@@ -17,6 +17,7 @@ $build='build/'+[guid]::NewGuid().ToString('N')
 New-Item -ItemType Directory -Path "$build/classes","$build/assets","$build/dex" -Force |Out-Null
 Copy-Item ../windows/model.bin,../windows/sound.bin,../windows/features.bin "$build/assets"
 Copy-Item ../windows/Valley.png,../windows/Sakura.png "$build/assets"
+Copy-Item -LiteralPath ../updates/public-key.der -Destination "$build/assets/update-key.der"
 if(Test-Path -LiteralPath ../private/sounds.bin){Copy-Item -LiteralPath ../private/sounds.bin -Destination "$build/assets/sounds.bin"}
 Invoke-BuildStep "$tools/aapt2.exe" @('compile','--dir','res','-o',"$build/res.zip")
 Invoke-BuildStep "$tools/aapt2.exe" @('link','-I',$jar,'--manifest','AndroidManifest.xml','-A',"$build/assets",'-o',"$build/app.apk","$build/res.zip")

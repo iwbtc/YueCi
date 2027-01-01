@@ -8,7 +8,8 @@ import java.io.*;
 import java.util.*;
 
 final class Detector {
-    static final int HZ=30,WIDTH=168,HEIGHT=300,ROW=50;
+    static final int HZ=30,WIDTH=168,ROW=50,EXTRA_ROWS=2,MAX_SHIFT=EXTRA_ROWS+2;
+    static final int HEIGHT=(4+MAX_SHIFT)*ROW;
     final float[] model;
     final int[] pixel=new int[WIDTH*HEIGHT];
     final float[] hidden=new float[32];
@@ -193,24 +194,50 @@ final class Detector {
         }
         return ink-105;
     }
-    boolean dimLabels(int shift,int level){
-        int cross=0,stem=0;
-        for(int i=0;i<13;i++){
-            int dx=(7*i+5)/10,row=(126+i+shift)*WIDTH;
-            int x=row+22+dx,xx=row+33-dx;
-            cross+=pixel[x]+pixel[xx]-pixel[x-2]-pixel[xx+2];
+    // A crop under evaluation must not teach the active one a different row.
+    // Keep only the extra space between the clock and the coordinate labels.
+    static final class RowTracker {int extra,remaining;}
+    static final int NO_ROW=Integer.MIN_VALUE;
+    int findLabels(int offset,RowTracker tracker,int level){
+        boolean recent=tracker!=null&&tracker.remaining>0;
+        int expected=offset+(recent?tracker.extra:0);
+        if(expected< -ROW||expected>MAX_SHIFT*ROW)expected=offset;
+        int best=NO_ROW,score=0;
+        boolean partial=false;
+        // Try the expected pair first. Only load the label strokes, then
+        // pass a single pair of numbers to the classifier.
+        for(int k=-2;k<=MAX_SHIFT;k++){
+            int shift=k==-2?expected:k*ROW;
+            if(k!=-2&&shift==expected)continue;
+            load(20,35,126+shift,140+shift);
+            load(25,30,184+shift,190+shift);
+            int cross=0,stem=0;
+            for(int i=0;i<14;i++){
+                int left=22+(7*Math.min(i,13-i)+5)/10,right=54-left;
+                int row=(126+i+shift)*WIDTH;
+                cross+=pixel[row+left]+pixel[row+right]-pixel[row+left-2]-pixel[row+right+2];
+            }
+            for(int i=184;i<=189;i++){
+                int row=(i+shift)*WIDTH;
+                stem+=2*pixel[row+27]-pixel[row+25]-pixel[row+29];
+            }
+            if(k==-2&&recent&&(cross>=5*level||stem>=3*level))partial=true;
+            if(cross<5*level||2*stem<5*level)continue;
+            int strength=Math.min(cross,2*stem);
+            if(strength>score){score=strength;best=shift;}
+            if(k==-2&&strength>=8*level)break;
         }
-        for(int y=184;y<=189;y++){
-            int p=(y+shift)*WIDTH+27;
-            stem+=2*pixel[p]-pixel[p-2]-pixel[p+2];
+        if(best!=NO_ROW&&tracker!=null){
+            tracker.extra=best-offset;
+            tracker.remaining=HZ/2;
         }
-        return cross>=5*level&&stem>=3*level;
+        return best==NO_ROW&&partial?expected:best;
     }
-    // Probe the icon first. A collectible can appear or disappear mid-run,
-    // so only the screen origin is reused between frames.
-    Point read(){
+    Point read(){return read(null);}
+    Point read(RowTracker tracker){
+        if(tracker!=null&&tracker.remaining>0)tracker.remaining--;
         int clock=-1;
-        for(int y=0;y<=2*ROW;y+=ROW){
+        for(int y=0;y<=EXTRA_ROWS*ROW;y+=ROW){
             load(27,48,y+21,y+45);
             int head=mean(30,y+21)+mean(40,y+21);
             if(head<335){
@@ -238,29 +265,29 @@ final class Detector {
                 if(d>=10){if(digits>0)count=0;break;}
                 count=count*10+d;
             }
-            return position(count>0?count:-2,y,y,digits>0?145:0);
+            return position(count>0?count:-2,y,y,digits>0?145:0,tracker);
         }
-        if(clock>=0)return position(0,clock-ROW,clock,0);
-        for(int y=0;y<=2*ROW;y+=ROW){
+        if(clock>=0)return position(0,clock-ROW,clock,0,tracker);
+        for(int y=0;y<=EXTRA_ROWS*ROW;y+=ROW){
             int level=(mean(30,y+21)+mean(40,y+21))/2;
             if(level<20||level>167)continue;
             int eyes=(mean(29,y+33)+mean(44,y+33))/2;
             boolean skull=eyes*3<level;
             boolean timer=eyes>=level&&mean(36,y+29)*10<eyes*9&&mean(36,y+41)*10<eyes*9&&mean(35,y+35)*5>=eyes*4;
-            if(skull||timer){
-                int shift=skull?y:y-ROW;
-                load(20,36,126+shift,139+shift);
-                load(25,30,184+shift,190+shift);
-                if(dimLabels(shift,level))return new Point(-1,-1,-1,level);
-            }
+            if((skull||timer)&&findLabels(skull?y:y-ROW,null,level)!=NO_ROW)
+                return new Point(-1,-1,-1,level);
         }
         return MISS;
     }
-    Point position(int count,int y){return position(count,y,y,0);}
-    Point position(int count,int y,int counters,int floor){
-        load(44,135,y+120,y+147);
-        load(44,135,y+170,y+197);
-        return new Point(count,coord(y+121,floor),coord(y+171,floor),0,false,
+    Point position(int count,int offset,int counters,int floor,RowTracker tracker){
+        int y=findLabels(offset,tracker,220);
+        double xCoord=-1,yCoord=-1;
+        if(y!=NO_ROW){
+            load(44,135,y+120,y+147);
+            load(44,135,y+170,y+197);
+            xCoord=coord(y+121,floor);yCoord=coord(y+171,floor);
+        }
+        return new Point(count,xCoord,yCoord,0,false,
                 counters>=ROW?item(20):-1,counters>=2*ROW?item(20+ROW):-1);
     }
     static final int[] gray=new int[256];
@@ -325,7 +352,7 @@ final class Detector {
         base=origin+area.y*stride+area.x*step;
         direct=area.cw==WIDTH&&area.ch==HEIGHT;
         if(!direct&&(area.cw!=cols.size||area.ch!=rows.size)){cols.prepare(area.cw);rows.prepare(area.ch);}
-        return read();
+        return read(area.tracker);
     }
     static int quality(Point q,Point previous){
         if(!q.valid()||q.count<0)return 0;
@@ -378,9 +405,9 @@ final class Detector {
         int scale;
         ResultScreen(ByteBuffer data,int origin,int pitch,int step,HudLayout hud){
             this.data=data;this.pitch=pitch;this.step=step;
-            // Avoid rounding twice on native captures (e.g. 1080p has a
-            // 404-pixel HUD crop, yet the central patch is 540 pixels high).
-            height=HudLayout.even(hud.ch==HudLayout.even(hud.h*HEIGHT/800d)?hud.h*.5:hud.ch*400d/HEIGHT);
+            // The normalized HUD and the statistics patch both span half
+            // the game height. Retain the same crop rounding as the scanner.
+            height=hud.ch;
             width=HudLayout.even(height*hud.wide);
             fits=height>=2&&width>=2&&height<=hud.h&&width<=hud.w;
             this.origin=origin+(hud.h-height)/2*pitch+(hud.w-width)/2*step;

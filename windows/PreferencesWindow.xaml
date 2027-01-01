@@ -30,9 +30,10 @@
     <Grid.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#DD09132C"/><GradientStop Color="#220A1429" Offset=".8"/></LinearGradientBrush></Grid.Background>
     <local:Inlay Kind="Banner" Visibility="{DynamicResource SummerOnly}"/>
     <StackPanel Margin="29,0" VerticalAlignment="Center">
-     <TextBlock FontSize="26" FontFamily="{DynamicResource HeaderFont}" FontWeight="Bold" Foreground="#FFFBF6" Text="导出设置"/>
+     <TextBlock FontSize="26" FontFamily="{DynamicResource HeaderFont}" FontWeight="Bold" Foreground="#FFFBF6" Text="设置"/>
      <TextBlock FontSize="12" Foreground="#F1F3FF" Margin="1,4,0,0" Text="单段录屏和多段合剪共用这些设置"/>
     </StackPanel>
+    <Button x:Name="Updates" Click="UpdatesClick" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,68,0" Style="{StaticResource Ghost}" Padding="13,8" Foreground="White" Background="#99091425" WindowChrome.IsHitTestVisibleInChrome="True" Content="检查更新"/>
     <Button VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,12,12,0" IsCancel="True" ToolTip="关闭" Style="{StaticResource Caption}" Foreground="White" Background="#A008101C" Tag="Close" WindowChrome.IsHitTestVisibleInChrome="True">&#xE8BB;</Button>
    </Grid>
   </Border>

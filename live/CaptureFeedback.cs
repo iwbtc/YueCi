@@ -42,6 +42,7 @@ internal sealed class CaptureFeedback : IDisposable
     TextBlock? caption;
     CaptureSignal signal;
     CaptureSignal recordingStatus = CaptureSignal.Recording;
+    string recordingTitle = Label(CaptureSignal.Recording);
     string title = "";
     bool enabled = true, disposed;
     (int X, int Y, int W, int H)? bounds;
@@ -66,7 +67,13 @@ internal sealed class CaptureFeedback : IDisposable
         if (signal == CaptureSignal.Waiting) recording.Stop();
         else if (signal is CaptureSignal.Recording or CaptureSignal.Resumed or CaptureSignal.NoHud)
         {
+            // Ctrl+F10 asks for the current status without specifying its
+            // text. Keep the cause, just as we do after the mark toast.
+            if (signal == CaptureSignal.NoHud && recordingStatus == signal && string.IsNullOrWhiteSpace(text))
+                text = recordingTitle;
             recordingStatus = signal == CaptureSignal.NoHud ? CaptureSignal.NoHud : CaptureSignal.Recording;
+            recordingTitle = signal == CaptureSignal.NoHud && !string.IsNullOrWhiteSpace(text)
+                ? text : Label(recordingStatus);
             recording.Start();
         }
         else if (signal != CaptureSignal.Marked) recording.Reset();
@@ -91,7 +98,7 @@ internal sealed class CaptureFeedback : IDisposable
         CaptureSignal.Saved => "已保存",
         CaptureSignal.Failed => "录制异常 · 请检查越刺",
         CaptureSignal.Cancelled => "已取消录制",
-        CaptureSignal.NoHud => "录制中 · 未读到游戏坐标",
+        CaptureSignal.NoHud => "录制中 · 等待游戏信息",
         _ => "未在录制"
     };
 
@@ -111,7 +118,7 @@ internal sealed class CaptureFeedback : IDisposable
         {
             if (!recording.IsRunning) { Stop(); return; }
             signal = recordingStatus;
-            title = Label(signal);
+            title = recordingTitle;
         }
         if (!timer.IsEnabled) timer.Start();
         try

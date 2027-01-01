@@ -22,7 +22,7 @@ internal sealed record ExportPreferences
     public int SaveVolume { get; init; } = 85;
     public int Kbps { get; init; } = 192;
     public static readonly int[] Heights = [0,720,1080,1440,2160];
-    public static readonly int[] Rates = [0,24,25,30,50,60];
+    public static readonly int[] Rates = [0,24,25,30,50,60,100,120];
     public static readonly int[] Qualities = [23,18,15];
     public static readonly int[] Bitrates = [128,192,256,320];
     public string SizeLabel => Height==0 ? "原尺寸" : Height+"p";
